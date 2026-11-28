@@ -61,7 +61,8 @@ struct SkillsView: View {
                 }
             }
         }
-        .onAppear { if store.runs.isEmpty { store.refresh() } }
+        .onAppear { store.refresh() }
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in store.refresh() }
     }
 
     private func header(_ all: [SkillRow]) -> some View {
