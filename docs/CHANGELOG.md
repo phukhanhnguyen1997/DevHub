@@ -3,6 +3,8 @@
 Newest first. Hashes refer to git commits.
 
 ## Unreleased
+- Skills tab: "never called" list now also covers `~/.agents/skills`.
+
 - Skills tab now rescans on open and every 15 s while visible (it only scanned once before, so new calls did not show).
 
 - New **Skills** tab: counts every skill call from Copilot sessions (yours and Copilot's own), scores outcomes automatically, lets you rate runs 👍/👎, flags low-scoring skills and lists installed skills never used.

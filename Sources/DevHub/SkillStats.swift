@@ -217,8 +217,9 @@ enum SkillScan {
     }
 
     static func installed() -> [String] {
-        let items = (try? FileManager.default.contentsOfDirectory(at: copilotSkills, includingPropertiesForKeys: nil)) ?? []
-        return items.map(\.lastPathComponent).filter { !$0.hasPrefix(".") }.sorted()
+        let agents = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".agents/skills")
+        let items = [copilotSkills, agents].flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+        return Array(Set(items.map(\.lastPathComponent).filter { !$0.hasPrefix(".") })).sorted()
     }
 }
 
