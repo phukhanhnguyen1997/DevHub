@@ -3,6 +3,8 @@
 Newest first. Hashes refer to git commits.
 
 ## Unreleased
+- New **Skills** tab: counts every skill call from Copilot sessions (yours and Copilot's own), scores outcomes automatically, lets you rate runs 👍/👎, flags low-scoring skills and lists installed skills never used.
+
 - ⌘K now searches todos and sub-tasks (title, description, report notes); Enter opens the todo.
 
 

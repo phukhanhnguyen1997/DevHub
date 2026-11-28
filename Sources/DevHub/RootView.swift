@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Tab: String, CaseIterable, Identifiable {
-    case connections = "Connections", notes = "Notes", todos = "Todos", clipboard = "Clipboard", db = "DB Query", ports = "Ports", vault = "Vault", tools = "Tools"
+    case connections = "Connections", notes = "Notes", todos = "Todos", clipboard = "Clipboard", db = "DB Query", ports = "Ports", vault = "Vault", tools = "Tools", skills = "Skills"
     var id: String { rawValue }
     static let defaultOrder: [Tab] = allCases
     var icon: String {
@@ -14,13 +14,14 @@ enum Tab: String, CaseIterable, Identifiable {
         case .ports: return "network"
         case .vault: return "key"
         case .tools: return "wrench.and.screwdriver"
+        case .skills: return "chart.bar.xaxis"
         }
     }
     var group: String {
         switch self {
         case .notes, .connections, .todos: return "Work"
         case .db, .ports, .vault: return "Data"
-        case .clipboard, .tools: return "Utilities"
+        case .clipboard, .tools, .skills: return "Utilities"
         }
     }
     var tint: Color {
@@ -33,6 +34,7 @@ enum Tab: String, CaseIterable, Identifiable {
         case .vault: return .gray
         case .clipboard: return .pink
         case .tools: return .brown
+        case .skills: return .purple
         }
     }
     static let groups = ["Work", "Data", "Utilities"]
@@ -128,6 +130,7 @@ struct RootView: View {
             case .ports: PortsView()
             case .vault: VaultView()
             case .tools: ToolsView()
+            case .skills: SkillsView()
             }
         }
         .sheet(isPresented: $app.showPalette) { PaletteView() }

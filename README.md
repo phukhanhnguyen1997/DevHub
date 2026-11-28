@@ -17,13 +17,14 @@ Native macOS (SwiftUI) developer utility: tunnel manager, markdown notes with Cm
 - **DB Query**: read-only psql/mysql queries, saved queries.
 - **Ports / Vault**: listening ports; Keychain-backed secrets.
 - **Tools**: JSON, Base64, URL, JWT, Hash, UUID/ObjectId/ULID, Password generator, Timestamp (date picker, GMT+7), Regex, Diff, Cron (both directions: cron ↔ English), SQL format, CSV/JSON/INSERT, JSON to TypeScript.
+- **Skills**: observes skill calls made in Copilot CLI (read from `~/.copilot/session-state`): count, you-vs-auto split, 30-day sparkline, an outcome score (tool failures, rework, completion), your 👍/👎 per run, and a "needs review" flag.
 
 ## Shortcuts
 
 All tab and tool shortcuts are customizable in **Settings (⌘,)**: click a shortcut and press new keys (Esc cancels, Delete clears, clashes are resolved automatically). The sidebar can be reordered by drag and drop; the order is remembered.
 
 Defaults:
-- `⌘1`…`⌘8` jump to tab (Connections, Notes, Todos, Clipboard, DB Query, Ports, Vault, Tools); see the **Go** menu
+- `⌘1`…`⌘9` jump to tab (Connections, Notes, Todos, Clipboard, DB Query, Ports, Vault, Tools, Skills); see the **Go** menu
 - `⌃⌘1`…`⌃⌘9` open tool (JSON Format, JSON minify, Base64, URL, JWT, Hash, UUID, Password, Unix Timestamp)
 - `⌘K` command palette (notes, actions, generators, epoch → GMT+7)
 - `⌃⌥K` global hotkey: summon app and open palette

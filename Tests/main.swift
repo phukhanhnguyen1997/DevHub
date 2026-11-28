@@ -220,6 +220,38 @@ func todoPalette() {
     check(todoSearch(items, subs: subs, notes: notes, query: "kafka").first?.via == "ship the kafka fix", "palette todos: matches description")
     check(todoSearch(items, subs: subs, notes: notes, query: "  ").isEmpty, "palette todos: empty query returns nothing")
 }
-todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
+func skillStats() {
+    func ev(_ type: String, _ data: String, ts: String = "2026-11-20T10:00:00.000Z") -> String {
+        "{\"type\":\"\(type)\",\"data\":{\(data)},\"id\":\"x\",\"timestamp\":\"\(ts)\"}"
+    }
+    let lines = [
+        ev("user.message", "\"content\":\"/jira-reader DEV-1\""),
+        ev("skill.invoked", "\"name\":\"jira-reader\",\"trigger\":\"user-invoked\""),
+        ev("assistant.turn_start", "\"turnId\":\"1\""),
+        ev("tool.execution_complete", "\"success\":true,\"result\":\"{\\\"success\\\":false}\""),
+        ev("session.usage_record", "\"usage\":{\"inputTokens\":100,\"outputTokens\":20}"),
+        ev("tool.execution_complete", "\"success\":false,\"result\":\"x\""),
+        ev("user.message", "\"content\":\"sai rồi, làm lại\""),
+        ev("skill.invoked", "\"name\":\"writing-plans\",\"trigger\":\"agent-invoked\""),
+        ev("assistant.turn_start", "\"turnId\":\"2\""),
+        ev("tool.execution_complete", "\"success\":true,\"result\":\"ok\""),
+    ].joined(separator: "\n")
+    let runs = SkillAnalyzer.runs(source: "copilot", session: "s1", events: SkillAnalyzer.parse(lines))
+    check(runs.map(\.name) == ["jira-reader", "writing-plans"], "skills: both calls found")
+    let a = runs[0], b = runs[1]
+    check(a.userInvoked && !b.userInvoked, "skills: user vs agent trigger")
+    check(a.tools == 2 && a.failed == 1 && a.tokens == 120 && a.turns == 1, "skills: window counts (success flag read before result text)")
+    check(a.reworked && !a.completed, "skills: correction message = rework; last tool failed = not completed")
+    check(a.autoScore == 30 && b.autoScore == 100, "skills: score 100-20-25-25=30 vs clean run 100")
+    check(a.prompt == "/jira-reader DEV-1", "skills: prompt = last user message before the call")
+    check(!SkillAnalyzer.isCorrection(String(repeating: "again ", count: 40)), "skills: long messages are not corrections")
+    var ratings: [String: Int] = [a.id: 1]
+    check(effectiveScore(a, ratings: ratings) == 100, "skills: thumbs up overrides auto score")
+    ratings[b.id] = -1
+    let rows = skillRows(runs, ratings: ratings, now: SkillAnalyzer.iso("2026-11-21T10:00:00.000Z")!)
+    check(rows.count == 2 && rows.first { $0.name == "writing-plans" }?.down == 1, "skills: rows aggregate ratings")
+    check(rows.first { $0.name == "jira-reader" }?.spark.last == 0 && rows.first { $0.name == "jira-reader" }?.spark[28] == 1, "skills: sparkline bucket by day")
+}
+skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

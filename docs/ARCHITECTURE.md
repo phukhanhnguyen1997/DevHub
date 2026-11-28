@@ -14,6 +14,7 @@ SwiftPM executable `DevHub`, sources in `Sources/DevHub/`.
 | `DataViews.swift` | DB Query, Ports, Vault views |
 | `Shortcuts.swift` | `ShortcutStore` (UserDefaults `shortcutMap.v1`), key recorder, Settings view |
 | `TodoView.swift` | `TodoStore` (SQLite `todos.sqlite`: `todos` (incl. `status`) + `todo_subs` + `todo_links` + append-only `todo_log`), Todos UI |
+| `SkillStats.swift` / `SkillsView.swift` | `SkillAnalyzer` (pure: parses `skill.invoked` + the events after it into `SkillRun`, scores them), `skillRows` aggregation, `SkillScan` (per-session cache `skill-cache.json`), `SkillStore` (ratings in `skills.sqlite` → `skill_ratings`), Skills UI. Other tools plug in by producing `SkillRun`s |
 | `Clipboard.swift` | `ClipStore` (SQLite `clipboard.sqlite` + `ClipImages/`, retention, type classification), view, Carbon global hotkey (⌃⌥K) |
 | `ToolsView.swift`, `ToolsExtra.swift`, `Converters.swift` | All dev tools |
 
