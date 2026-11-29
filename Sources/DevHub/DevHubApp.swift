@@ -7,6 +7,7 @@ enum Launcher {
     static func main() {
         // `DevHub --todo ...` is the headless CLI (see TodoBridge); everything else starts the GUI.
         if let code = TodoBridge.runIfRequested(CommandLine.arguments) { exit(code) }
+        if let code = WikiCLI.runIfRequested(CommandLine.arguments) { exit(code) }
         DevHubApp.main()
     }
 }

@@ -18,6 +18,15 @@ SELF=$(readlink "$0" || echo "$0")
 exec "$(cd "$(dirname "$SELF")" && pwd)/../MacOS/DevHub" --todo "$@"
 WRAP
 chmod +x $APP/Contents/Resources/devhub-todo
+# devhub-wiki: same idea, keeps the Skills wiki in sync with installed skills.
+cat > $APP/Contents/Resources/devhub-wiki <<'WRAP'
+#!/bin/sh
+SELF=$(readlink "$0" || echo "$0")
+exec "$(cd "$(dirname "$SELF")" && pwd)/../MacOS/DevHub" --wiki "$@"
+WRAP
+chmod +x $APP/Contents/Resources/devhub-wiki
+mkdir -p "$HOME/.local/bin"
+ln -sf "$PWD/$APP/Contents/Resources/devhub-wiki" "$HOME/.local/bin/devhub-wiki"
 mkdir -p "$HOME/.local/bin"
 ln -sf "$PWD/$APP/Contents/Resources/devhub-todo" "$HOME/.local/bin/devhub-todo"
 cat > $APP/Contents/Info.plist <<'EOF'

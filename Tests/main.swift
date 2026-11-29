@@ -252,6 +252,28 @@ func skillStats() {
     check(rows.count == 2 && rows.first { $0.name == "writing-plans" }?.down == 1, "skills: rows aggregate ratings")
     check(rows.first { $0.name == "jira-reader" }?.spark.last == 0 && rows.first { $0.name == "jira-reader" }?.spark[28] == 1, "skills: sparkline bucket by day")
 }
-skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
+func skillWiki() {
+    var a = WikiEntry(); a.name = "create-pr"; a.tagline = "Tạo pull request từ nhánh hiện tại"; a.category = "Git & Delivery"
+    a.keywords = ["tạo PR", "pull request"]
+    a.useCases = [WikiUseCase(title: "Đẩy code lên review", scenario: "Sau khi commit xong, mở PR với mô tả tiếng Anh")]
+    var b = WikiEntry(); b.name = "kafka-debug"; b.tagline = "Điều tra consumer lag"; b.keywords = ["đứt kết nối", "kafka"]
+    b.whenToUse = ["Khi consumer group bị lag"]
+    let all = [a, b]
+    check(wikiSearch(all, query: "tao pr").first?.entry.name == "create-pr", "wiki: diacritic-insensitive keyword match")
+    check(wikiSearch(all, query: "dut ket noi").map(\.entry.name) == ["kafka-debug"], "wiki: đ folds to d")
+    check(wikiSearch(all, query: "review").first?.snippet.contains("review") == true, "wiki: snippet shows the matching use case")
+    check(wikiSearch(all, query: "pull kafka").isEmpty, "wiki: all words must match one entry")
+    check(wikiSearch(all, query: "").count == 2, "wiki: empty query lists everything")
+    let dec = try? JSONDecoder().decode(WikiEntry.self, from: Data("{\"name\":\"x\",\"examples\":[{\"prompt\":\"p\"}]}".utf8))
+    check(dec?.name == "x" && dec?.examples.first?.prompt == "p" && dec?.category == "Other", "wiki: lenient decoding of partial entries")
+    let inst = ["create-pr": InstalledSkill(name: "create-pr", path: "/x", sha: "new", description: "")]
+    var stale = a; stale.sourceSha = "old"
+    check(wikiStatus("create-pr", entries: ["create-pr": stale], installed: inst) == .outdated, "wiki: changed SKILL.md = outdated")
+    stale.sourceSha = "new"
+    check(wikiStatus("create-pr", entries: ["create-pr": stale], installed: inst) == .current, "wiki: same hash = current")
+    check(wikiStatus("create-pr", entries: [:], installed: inst) == .missing, "wiki: installed without entry = missing")
+    check(SkillCatalog.frontmatter("---\nname: n\ndescription: >\n  line one\n  line two\n---\nbody", "description") == "line one line two", "wiki: folded frontmatter description")
+}
+skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

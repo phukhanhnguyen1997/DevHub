@@ -17,6 +17,7 @@ struct SkillsView: View {
     @State private var query = ""
     @State private var open: String?
     @State private var showInfo = false
+    @AppStorage("skillsPane") private var pane = "usage"
 
     private var runs: [SkillRun] {
         guard let d = range.days, let from = Calendar.current.date(byAdding: .day, value: -d, to: Date()) else { return store.runs }
@@ -40,6 +41,18 @@ struct SkillsView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $pane) {
+                Text("Usage").tag("usage")
+                Text("Wiki").tag("wiki")
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+            .padding(.top, 10).padding(.bottom, 4)
+            if pane == "wiki" { SkillWikiView() } else { usageBody }
+        }
+    }
+
+    @ViewBuilder private var usageBody: some View {
         let all = skillRows(runs, ratings: store.ratings)
         VStack(spacing: 0) {
             header(all)

@@ -3,6 +3,8 @@
 Newest first. Hashes refer to git commits.
 
 ## Unreleased
+- Skills tab → **Wiki**: searchable wiki of all 387 installed skills (use cases, copy-paste examples, when/when-not, how to invoke, related skills). Diacritic-insensitive search, category/status filters, outdated detection by SKILL.md hash. New CLI `devhub-wiki status|stamp|path|where` keeps it in sync; entries live in `~/Library/Application Support/DevHub/skill-wiki/<name>.json`.
+
 - Skills tab: "never called" list now also covers `~/.agents/skills`.
 
 - Skills tab now rescans on open and every 15 s while visible (it only scanned once before, so new calls did not show).
