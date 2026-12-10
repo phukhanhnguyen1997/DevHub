@@ -16,20 +16,38 @@ final class NotesStore: ObservableObject {
     private var db: OpaquePointer?
     private var timer: Timer?
 
+    /// Set when the last scan stopped early (folder too big) so the UI can tell the user.
+    @Published var scanWarning: String?
+    @Published var scanning = false
+    private var generation = 0
+    private var pending = false
+    private var lastScanSeconds: Double = 0
+    private var lastScanAt = Date.distantPast
+
     init() {
         let path = Store.dir.appendingPathComponent("notes.sqlite").path
         sqlite3_open(path, &db)
         exec("CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(path UNINDEXED, mtime UNINDEXED, title, tags, body, tokenize='unicode61 remove_diacritics 2')")
+        reloadAll()
         scan()
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.scan() }
+            Task { @MainActor in self?.periodicScan() }
         }
+    }
+
+    /// Slow folders are rescanned less often so the disk is not walked back to back.
+    private func periodicScan() {
+        let gap = max(3, lastScanSeconds * 10)
+        if Date().timeIntervalSince(lastScanAt) >= gap { scan() }
     }
 
     func setFolder(_ f: String) {
         folder = f
         UserDefaults.standard.set(f, forKey: "notesFolder")
+        generation += 1 // drop the result of a walk still running on the old folder
+        scanWarning = nil
         exec("DELETE FROM notes_fts")
+        all = []
         scan()
     }
 
@@ -81,35 +99,93 @@ final class NotesStore: ObservableObject {
     private func exec(_ sql: String) -> Bool { sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK }
 
     /// Incremental re-index: only files whose mtime changed are rewritten. Source files stay where they are.
+    /// The folder walk and file reads run off the main thread; only the SQLite writes happen here.
     func scan() {
-        guard !folder.isEmpty else { all = []; return }
-        let fm = FileManager.default
-        var found: [String: Double] = [:]
-        if let en = fm.enumerator(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) {
-            for case let url as URL in en where url.pathExtension.lowercased() == "md" {
-                let m = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?.timeIntervalSince1970 ?? 0
-                found[url.path] = m
-            }
-        }
+        guard !folder.isEmpty else { all = []; scanWarning = nil; return }
+        if scanning { pending = true; return }
+        scanning = true
+        generation += 1
+        let gen = generation, root = folder
         var indexed: [String: Double] = [:]
         query("SELECT path, mtime FROM notes_fts") { st in
             indexed[Self.text(st, 0)] = Double(Self.text(st, 1)) ?? 0
         }
+        let started = Date()
+        Task.detached(priority: .utility) {
+            let r = Self.walk(root, indexed: indexed)
+            await MainActor.run { self.apply(r, gen: gen, indexed: indexed, started: started) }
+        }
+    }
+
+    private func apply(_ r: WalkResult, gen: Int, indexed: [String: Double], started: Date) {
+        scanning = false
+        lastScanAt = Date()
+        lastScanSeconds = lastScanAt.timeIntervalSince(started)
+        defer { if pending { pending = false; scan() } }
+        guard gen == generation else { return }
+        scanWarning = r.warning
         var changed = false
         exec("BEGIN")
-        for (path, m) in found where indexed[path] != m {
+        for f in r.changed {
             changed = true
-            guard let body = try? String(contentsOfFile: path, encoding: .utf8) else { continue }
-            run("DELETE FROM notes_fts WHERE path = ?", [path])
+            run("DELETE FROM notes_fts WHERE path = ?", [f.path])
             run("INSERT INTO notes_fts(path, mtime, title, tags, body) VALUES (?,?,?,?,?)",
-                [path, String(m), Self.title(body, path), Self.tags(body).joined(separator: " "), body])
+                [f.path, String(f.mtime), Self.title(f.body, f.path), Self.tags(f.body).joined(separator: " "), f.body])
         }
-        for path in indexed.keys where found[path] == nil {
-            changed = true
-            run("DELETE FROM notes_fts WHERE path = ?", [path])
+        // A capped walk did not see every file, so it must not delete the ones it missed.
+        if r.complete {
+            for path in indexed.keys where r.found[path] == nil {
+                changed = true
+                run("DELETE FROM notes_fts WHERE path = ?", [path])
+            }
         }
         exec("COMMIT")
         if changed || all.isEmpty { reloadAll() }
+    }
+
+    struct WalkFile: Sendable { let path: String; let mtime: Double; let body: String }
+    struct WalkResult: Sendable {
+        var found: [String: Double] = [:]
+        var changed: [WalkFile] = []
+        var complete = true
+        var warning: String?
+    }
+
+    /// Folders that hold generated or third-party files, never personal notes.
+    nonisolated static let skippedDirs: Set<String> = [
+        "node_modules", "build", "dist", "out", "target", "vendor", "Pods", "DerivedData",
+        "venv", "__pycache__", "coverage", "Library", "bower_components", "site-packages",
+    ]
+    nonisolated static let maxNotes = 3000
+    nonisolated static let maxEntries = 150_000
+
+    nonisolated static func walk(_ root: String, indexed: [String: Double],
+                                 maxNotes: Int = maxNotes, maxEntries: Int = maxEntries) -> WalkResult {
+        var r = WalkResult()
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .isDirectoryKey]
+        guard let en = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: keys,
+                                                      options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return r }
+        var seen = 0
+        for case let url as URL in en {
+            seen += 1
+            if seen > maxEntries || r.found.count >= maxNotes {
+                r.complete = false
+                r.warning = "Notes folder is too large: stopped after \(r.found.count) notes / \(seen - 1) files. Pick a smaller folder that only holds notes."
+                break
+            }
+            let v = try? url.resourceValues(forKeys: Set(keys))
+            if v?.isDirectory == true {
+                if skippedDirs.contains(url.lastPathComponent) { en.skipDescendants() }
+                continue
+            }
+            guard url.pathExtension.lowercased() == "md" else { continue }
+            let m = v?.contentModificationDate?.timeIntervalSince1970 ?? 0
+            r.found[url.path] = m
+            if indexed[url.path] != m, let body = try? String(contentsOfFile: url.path, encoding: .utf8) {
+                r.changed.append(WalkFile(path: url.path, mtime: m, body: body))
+            }
+        }
+        return r
     }
 
     private func reloadAll() {

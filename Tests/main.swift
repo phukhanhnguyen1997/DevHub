@@ -152,6 +152,23 @@ segCodecRoundTrip(); markdownBlocks(); readOnlyGuard(); diffMarksChangedLine(); 
 func noteLinks() {
     check(NotesStore.wikiLinks("see [[A b]] and [[C|alias]], again [[A b]] and [[ ]]") == ["A b", "C"], "wiki links parsed, deduped")
     check(NotesStore.wordCount("one two\n three") == 3, "word count")
+    do {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("devhub-notes-\(UUID().uuidString)")
+        for d in ["a", "node_modules/pkg", "b/build"] { try? fm.createDirectory(at: root.appendingPathComponent(d), withIntermediateDirectories: true) }
+        for f in ["a/one.md", "two.md", "node_modules/pkg/README.md", "b/build/gen.md", "a/skip.txt"] {
+            try? "# x".write(to: root.appendingPathComponent(f), atomically: true, encoding: .utf8)
+        }
+        let r = NotesStore.walk(root.path, indexed: [:])
+        check(Set(r.found.keys.map { URL(fileURLWithPath: $0).lastPathComponent }) == ["one.md", "two.md"] && r.complete && r.warning == nil,
+              "notes walk: skips node_modules/build and non-md files")
+        check(r.changed.count == 2, "notes walk: new files are read for indexing")
+        let again = NotesStore.walk(root.path, indexed: r.found)
+        check(again.changed.isEmpty, "notes walk: unchanged files are not re-read")
+        let capped = NotesStore.walk(root.path, indexed: [:], maxNotes: 1)
+        check(!capped.complete && capped.found.count == 1 && capped.warning != nil, "notes walk: big folder stops early and warns")
+        try? fm.removeItem(at: root)
+    }
 }
 
 func dueDates() {

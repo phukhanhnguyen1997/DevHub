@@ -24,8 +24,25 @@ struct NotesView: View {
     var body: some View {
         VStack(spacing: 0) {
             chipBar
+            if let w = notes.scanWarning {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text(w).font(.callout).lineLimit(2).help(w)
+                    Spacer()
+                    Button("Choose folder…") { pickFolder() }
+                }
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                .background(Color.orange.opacity(0.1))
+            }
             Divider()
             detail
+        }
+        .onChange(of: notes.all.isEmpty) { _, empty in
+            // the first scan finishes after the view appears
+            if !empty, selected == nil {
+                let last = UserDefaults.standard.string(forKey: "lastNote")
+                selected = notes.all.first { $0.path == last }?.path ?? ordered.first?.path
+            }
         }
         .onChange(of: selected) { old, new in
             if dirty, let old { save(old) }
@@ -151,8 +168,8 @@ struct NotesView: View {
         } else {
             VStack(spacing: 10) {
                 Image(systemName: "doc.text.magnifyingglass").font(.system(size: 44)).foregroundStyle(.tertiary)
-                Text(notes.all.isEmpty ? "No notes yet" : "Select a note").foregroundStyle(.secondary)
-                if notes.all.isEmpty { Button("Import .md files…") { importMD() } }
+                Text(notes.all.isEmpty ? (notes.scanning ? "Indexing notes…" : "No notes yet") : "Select a note").foregroundStyle(.secondary)
+                if notes.all.isEmpty && !notes.scanning { Button("Import .md files…") { importMD() } }
                 Text("⌘K to search everything").font(.caption).foregroundStyle(.tertiary)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
