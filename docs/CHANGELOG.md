@@ -3,6 +3,8 @@
 Newest first. Hashes refer to git commits.
 
 ## Unreleased
+- Notes: new "Include subfolders" toggle in the + menu. When off, only .md files directly inside the notes folder are indexed (useful when the notes folder is a big folder such as ~/Documents).
+
 - Fix: app hung on launch and when picking a Notes folder. The notes scan walked the whole folder recursively on the main thread every 3 s (`~/Documents` = ~800k files, 17 s per walk). The walk now runs in the background, skips generated folders (`node_modules`, `build`, `dist`, `target`, `Pods`, `DerivedData`, `venv`, `Library`, …) and app bundles, stops at 3,000 notes / 150,000 files with a warning banner, never overlaps, and slow folders are rescanned less often.
 
 - Skills tab → **Wiki**: searchable wiki of all 387 installed skills (use cases, copy-paste examples, when/when-not, how to invoke, related skills). Diacritic-insensitive search, category/status filters, outdated detection by SKILL.md hash. New CLI `devhub-wiki status|stamp|path|where` keeps it in sync; entries live in `~/Library/Application Support/DevHub/skill-wiki/<name>.json`.

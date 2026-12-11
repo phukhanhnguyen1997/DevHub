@@ -18,6 +18,8 @@ final class NotesStore: ObservableObject {
 
     /// Set when the last scan stopped early (folder too big) so the UI can tell the user.
     @Published var scanWarning: String?
+    /// When false only .md files directly inside the folder are indexed.
+    @Published var includeSubfolders: Bool = UserDefaults.standard.object(forKey: "notesIncludeSubfolders") as? Bool ?? true
     @Published var scanning = false
     private var generation = 0
     private var pending = false
@@ -39,6 +41,12 @@ final class NotesStore: ObservableObject {
     private func periodicScan() {
         let gap = max(3, lastScanSeconds * 10)
         if Date().timeIntervalSince(lastScanAt) >= gap { scan() }
+    }
+
+    func setIncludeSubfolders(_ on: Bool) {
+        includeSubfolders = on
+        UserDefaults.standard.set(on, forKey: "notesIncludeSubfolders")
+        setFolder(folder)
     }
 
     func setFolder(_ f: String) {
@@ -105,14 +113,14 @@ final class NotesStore: ObservableObject {
         if scanning { pending = true; return }
         scanning = true
         generation += 1
-        let gen = generation, root = folder
+        let gen = generation, root = folder, deep = includeSubfolders
         var indexed: [String: Double] = [:]
         query("SELECT path, mtime FROM notes_fts") { st in
             indexed[Self.text(st, 0)] = Double(Self.text(st, 1)) ?? 0
         }
         let started = Date()
         Task.detached(priority: .utility) {
-            let r = Self.walk(root, indexed: indexed)
+            let r = Self.walk(root, indexed: indexed, recursive: deep)
             await MainActor.run { self.apply(r, gen: gen, indexed: indexed, started: started) }
         }
     }
@@ -159,7 +167,7 @@ final class NotesStore: ObservableObject {
     nonisolated static let maxNotes = 3000
     nonisolated static let maxEntries = 150_000
 
-    nonisolated static func walk(_ root: String, indexed: [String: Double],
+    nonisolated static func walk(_ root: String, indexed: [String: Double], recursive: Bool = true,
                                  maxNotes: Int = maxNotes, maxEntries: Int = maxEntries) -> WalkResult {
         var r = WalkResult()
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isDirectoryKey]
@@ -175,7 +183,7 @@ final class NotesStore: ObservableObject {
             }
             let v = try? url.resourceValues(forKeys: Set(keys))
             if v?.isDirectory == true {
-                if skippedDirs.contains(url.lastPathComponent) { en.skipDescendants() }
+                if !recursive || skippedDirs.contains(url.lastPathComponent) { en.skipDescendants() }
                 continue
             }
             guard url.pathExtension.lowercased() == "md" else { continue }

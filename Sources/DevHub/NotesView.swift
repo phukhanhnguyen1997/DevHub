@@ -115,6 +115,7 @@ struct NotesView: View {
                         Button("New note", systemImage: "square.and.pencil") { newNote() }
                         Button("Import .md files…", systemImage: "square.and.arrow.down") { importMD() }
                         Button("Index another folder…", systemImage: "folder") { pickFolder() }
+                        Toggle("Include subfolders", isOn: Binding(get: { notes.includeSubfolders }, set: { notes.setIncludeSubfolders($0) }))
                     } label: { Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 26) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }.padding(.vertical, 2)

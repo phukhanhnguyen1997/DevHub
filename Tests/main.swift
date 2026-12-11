@@ -165,6 +165,8 @@ func noteLinks() {
         check(r.changed.count == 2, "notes walk: new files are read for indexing")
         let again = NotesStore.walk(root.path, indexed: r.found)
         check(again.changed.isEmpty, "notes walk: unchanged files are not re-read")
+        let top = NotesStore.walk(root.path, indexed: [:], recursive: false)
+        check(top.found.keys.map { URL(fileURLWithPath: $0).lastPathComponent } == ["two.md"], "notes walk: subfolders off = only top-level files")
         let capped = NotesStore.walk(root.path, indexed: [:], maxNotes: 1)
         check(!capped.complete && capped.found.count == 1 && capped.warning != nil, "notes walk: big folder stops early and warns")
         try? fm.removeItem(at: root)
