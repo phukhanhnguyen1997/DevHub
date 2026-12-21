@@ -293,6 +293,15 @@ func skillWiki() {
     check(wikiStatus("create-pr", entries: [:], installed: inst) == .missing, "wiki: installed without entry = missing")
     check(SkillCatalog.frontmatter("---\nname: n\ndescription: >\n  line one\n  line two\n---\nbody", "description") == "line one line two", "wiki: folded frontmatter description")
 }
-skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
+func usReviewShortcuts() {
+    let enc = { (m: [String: Combo]) in try? JSONEncoder().encode(m) }
+    var saved = ShortcutStore.defaults(); saved["usreview.post"] = nil
+    check(ShortcutStore.load(enc(saved))["usreview.post"]?.key == "p", "shortcuts: load merges missing default ids")
+    saved["usreview.edit"] = .cmd("k")
+    check(ShortcutStore.load(enc(saved))["usreview.edit"] == .cmd("k"), "shortcuts: load keeps saved user bindings")
+    check(ShortcutStore.defaults()["tab.\(Tab.usReview.rawValue)"] == nil && Tab.defaultOrder.count == 10, "shortcuts: 10th tab has no default combo")
+    check(ShortcutRecorder.allowsBare("usreview.post") && !ShortcutRecorder.allowsBare("tab.notes"), "shortcuts: bare keys only for usreview ids")
+}
+usReviewShortcuts(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

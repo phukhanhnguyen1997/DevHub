@@ -43,16 +43,22 @@ final class ShortcutStore: ObservableObject {
     @Published private(set) var map: [String: Combo]
 
     init() {
-        if let d = UserDefaults.standard.data(forKey: defaultsKey), let m = try? JSONDecoder().decode([String: Combo].self, from: d) {
-            map = m
-        } else {
-            map = Self.defaults()
-        }
+        map = Self.load(UserDefaults.standard.data(forKey: defaultsKey))
     }
 
-    static func defaults() -> [String: Combo] {
+    // Saved bindings win; ids added since the map was saved get their default.
+    nonisolated static func load(_ data: Data?) -> [String: Combo] {
+        guard let data, var m = try? JSONDecoder().decode([String: Combo].self, from: data) else { return defaults() }
+        for (id, c) in defaults() where m[id] == nil && !m.values.contains(c) { m[id] = c }
+        return m
+    }
+
+    nonisolated static func defaults() -> [String: Combo] {
         var m: [String: Combo] = [:]
-        for (i, t) in Tab.defaultOrder.enumerated() { m["tab.\(t.rawValue)"] = .cmd(String(i + 1)) }
+        for (i, t) in Tab.defaultOrder.prefix(9).enumerated() { m["tab.\(t.rawValue)"] = .cmd(String(i + 1)) }
+        for (id, k) in [("next", "↓"), ("prev", "↑"), ("post", "p"), ("pending", "g"), ("chat", "c"), ("edit", "e"), ("drop", "d")] {
+            m["usreview.\(id)"] = Combo(key: k, mods: 0)
+        }
         for (i, k) in ToolKind.allCases.prefix(9).enumerated() { m["tool.\(k.rawValue)"] = .cmd(String(i + 1), .control) }
         return m
     }
@@ -107,14 +113,19 @@ struct ShortcutRecorder: View {
         .onDisappear { stop() }
     }
 
+    // Single-key shortcuts are only for the US Review tab; everything else needs ⌘/⌃/⌥.
+    nonisolated static func allowsBare(_ id: String) -> Bool { id.hasPrefix("usreview.") }
+
     func start() {
         recording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             if e.keyCode == 53 { stop(); return nil } // Esc
             if e.keyCode == 51 || e.keyCode == 117 { store.set(id, nil); stop(); return nil } // Delete
             let mods = e.modifierFlags.intersection(Combo.mask)
-            guard let ch = e.charactersIgnoringModifiers?.lowercased().first, ch.isLetter || ch.isNumber || "[]-=;',./`\\".contains(ch),
-                  mods.contains(.command) || mods.contains(.control) || mods.contains(.option) else { NSSound.beep(); return nil }
+            let special: [UInt16: String] = [125: "↓", 126: "↑"]
+            let ch = special[e.keyCode]?.first ?? e.charactersIgnoringModifiers?.lowercased().first
+            guard let ch, ch.isLetter || ch.isNumber || "[]-=;',./`\\↓↑".contains(ch),
+                  mods.contains(.command) || mods.contains(.control) || mods.contains(.option) || Self.allowsBare(id) else { NSSound.beep(); return nil }
             if let bumped = store.set(id, Combo(key: String(ch), mods: Int(mods.rawValue))) { onClash(bumped) }
             stop()
             return nil
