@@ -369,6 +369,55 @@ func usReviewStore() {
         check(flaky.engineInstalled && flaky.snapshot.us.count == 1 && flaky.lastError != nil, "usreview: read error keeps previous snapshot")
     }
 }
-usReviewStore(); usReviewShortcuts(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
+func usReviewCLI() {
+    let cases: [(USReviewCLIAction, [String])] = [
+        (.follow(key: "OMPBLINK-1"), ["follow", "OMPBLINK-1"]),
+        (.unfollow(key: "OMPBLINK-1"), ["unfollow", "OMPBLINK-1"]),
+        (.sync(key: "OMPBLINK-1"), ["sync", "OMPBLINK-1"]),
+        (.link(url: "https://github.com/o/r/pull/5", key: "OMPBLINK-1"), ["link", "https://github.com/o/r/pull/5", "OMPBLINK-1"]),
+        (.link(url: "https://github.com/o/r/pull/5", key: nil), ["link", "https://github.com/o/r/pull/5"]),
+        (.review(target: "o/r#5", usKey: "OMPBLINK-1"), ["review", "o/r#5", "--us", "OMPBLINK-1"]),
+        (.recheck(target: "o/r#5"), ["recheck", "o/r#5"]),
+        (.stopRuns(pr: nil), ["stop-runs"]),
+        (.stopRuns(pr: "o/r#5"), ["stop-runs", "--pr", "o/r#5"]),
+        (.post(id: 7), ["draft", "7", "post"]),
+        (.pending(id: 7), ["draft", "7", "pending"]),
+        (.edit(id: 7, bodyFile: "/x/b.md"), ["draft", "7", "edit", "--body-file", "/x/b.md"]),
+        (.drop(id: 7, reason: "dup"), ["draft", "7", "drop", "--reason", "dup"]),
+        (.chat(id: 7), ["chat", "7"]),
+        (.approve(proposalId: 3), ["proposal", "3", "approve"]),
+        (.reject(proposalId: 3), ["proposal", "3", "reject"]),
+        (.polling(on: true), ["polling", "on"]),
+        (.polling(on: false), ["polling", "off"]),
+        (.dismissReopen(key: "OMPBLINK-1"), ["dismiss-reopen", "OMPBLINK-1"]),
+        (.note(key: "OMPBLINK-1", text: "a b"), ["note", "OMPBLINK-1", "a b"]),
+    ]
+    for (a, want) in cases { check(USReviewCLI.argv(for: a) == want, "uscli argv: \(want.joined(separator: " "))") }
+    check(USReviewCLI.bannerMessage(code: 0, stderr: "") == nil, "uscli banner: success has none")
+    check(USReviewCLI.bannerMessage(code: 3, stderr: "draft 7 is stale") == "Line moved — draft marked stale", "uscli banner: exit 3 is stale")
+    check(USReviewCLI.bannerMessage(code: 1, stderr: "warn\nOMPBLINK-9: not followed\n\n") == "OMPBLINK-9: not followed", "uscli banner: last stderr line")
+    check(USReviewCLI.bannerMessage(code: 2, stderr: " \n") == "us exited with code 2", "uscli banner: empty stderr fallback")
+    let dir = NSTemporaryDirectory() + "uscli-\(UUID().uuidString)"
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let fake = dir + "/us"
+    try? "#!/bin/sh\necho \"args:$*\" >&2\n[ \"$1\" = draft ] && [ \"$3\" = edit ] && cat \"$5\" >&2\nexit 3\n".write(toFile: fake, atomically: true, encoding: .utf8)
+    chmod(fake, 0o755)
+    let sema = DispatchSemaphore(value: 0)
+    var r1 = USCLIResult(code: -1, stderr: ""), r2 = r1, r3 = r1
+    Task.detached {
+        r1 = await USReviewCLI.run(["follow", "K-1"], executable: fake)
+        r2 = await USReviewCLI.edit(id: 4, body: "hello body", executable: fake)
+        r3 = await USReviewCLI.run(["x"], executable: dir + "/missing")
+        sema.signal()
+    }
+    sema.wait()
+    check(r1.code == 3 && r1.stderr.contains("args:follow K-1"), "uscli run: exit code and stderr captured")
+    check(r2.stderr.contains("hello body") && r2.stderr.contains("edit --body-file"), "uscli edit: body passed via file")
+    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()))?.filter { $0.hasPrefix("us-draft-4-") } ?? []
+    check(leftovers.isEmpty, "uscli edit: temp file removed")
+    check(r3.code == 127, "uscli run: missing executable is 127")
+    try? FileManager.default.removeItem(atPath: dir)
+}
+usReviewStore(); usReviewShortcuts(); usReviewCLI(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
