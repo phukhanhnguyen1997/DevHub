@@ -1,0 +1,239 @@
+import Foundation
+import SQLite3
+
+// Row models mirror the engine's tables (us-review/src/db.mjs). DevHub only reads them; every action goes through the `us` CLI.
+struct USRow: Equatable, Identifiable {
+    var key: String, title: String, state: String, jiraStatus: String
+    var addedAt: Double, stoppedAt: Double?, reopenedAt: Double?, dismissedAt: Double?
+    var id: String { key }
+}
+
+struct PRRow: Equatable, Identifiable {
+    var id: Int64
+    var repo: String, number: Int, title: String, url: String, headRef: String, headSha: String
+    var isDraft: Bool, state: String
+    var lastPushAt: Double
+    var reviewedSha: String?, chatSession: String?
+    var link: String, missedAt: Double?   // from pr_us, for the US this row is listed under
+}
+
+struct RunRow: Equatable, Identifiable {
+    var id: Int64
+    var usKey: String, prId: Int64, trigger: String, mode: String, headSha: String
+    var status: String, attempts: Int
+    var queuedAt: Double, startedAt: Double?, finishedAt: Double?, error: String?
+}
+
+struct DraftRow: Equatable, Identifiable {
+    var id: Int64
+    var runId: Int64, usKey: String, prId: Int64, kind: String, severity: String
+    var path: String?, line: Int?, lineText: String?, body: String, skill: String, headSha: String
+    var status: String, edited: Bool, updatedAfterChat: Bool, githubUrl: String?
+    var createdAt: Double
+}
+
+struct ProposalRow: Equatable, Identifiable {
+    var id: Int64
+    var usKey: String, section: String, text: String, status: String, createdAt: Double
+}
+
+struct TickRow: Equatable {
+    var at: Double, outcome: String, prsSeen: Int, enqueued: Int, error: String?
+}
+
+enum PRBadge: Equatable {
+    case running, chatting, missed, needsAction(Int), reviewed, waitingSettle
+}
+
+enum DraftAction: Hashable { case post, pending, edit, drop, chat }
+
+struct USSnapshot {
+    var us: [USRow] = []
+    var prsByUS: [String: [PRRow]] = [:]
+    var runsByPR: [Int64: [RunRow]] = [:]      // newest first
+    var draftsByPR: [Int64: [DraftRow]] = [:]
+    var proposalsByUS: [String: [ProposalRow]] = [:]
+    var pollingOn = false
+    var lastTick: TickRow?
+}
+
+enum USReviewLogic {
+    /// Stopped group = stopped/auto-stopped and not dismissed, newest stop first. Everything else (incl. dismissed) is dropped from view or stays active.
+    static func groupUS(_ rows: [USRow]) -> (active: [USRow], stopped: [USRow]) {
+        let isStopped = { (r: USRow) in r.state == "stopped" || r.state == "auto-stopped" }
+        let active = rows.filter { !isStopped($0) }
+        let stopped = rows.filter { isStopped($0) && $0.dismissedAt == nil }
+            .sorted { ($0.stoppedAt ?? 0) > ($1.stoppedAt ?? 0) }
+        return (active, stopped)
+    }
+
+    /// `runs` are the PR's runs (any order); `drafts` the PR's drafts. Only open drafts need a decision.
+    static func prBadge(_ pr: PRRow, runs: [RunRow], drafts: [DraftRow]) -> PRBadge {
+        if runs.contains(where: { $0.status == "running" || $0.status == "queued" }) { return .running }
+        if pr.chatSession != nil { return .chatting }
+        if pr.missedAt != nil { return .missed }
+        let open = drafts.filter { $0.status == "open" }.count
+        if open > 0 { return .needsAction(open) }
+        if pr.reviewedSha == pr.headSha { return .reviewed }
+        return .waitingSettle
+    }
+
+    /// Stale drafts target an old SHA, so they can't be posted; Drop stays available.
+    static func draftActions(_ draft: DraftRow) -> Set<DraftAction> {
+        switch draft.status {
+        case "open": return [.post, .pending, .edit, .drop, .chat]
+        case "stale": return [.edit, .drop, .chat]
+        default: return []
+        }
+    }
+}
+
+@MainActor
+final class USReviewStore: ObservableObject {
+    @Published var snapshot = USSnapshot()
+    @Published var engineInstalled = false
+
+    static let emptyMessage = "Engine not installed — run `us-review/bin/install.sh`"
+    nonisolated static var defaultPath: String { Store.dir.appendingPathComponent("us-review.sqlite").path }
+
+    private let path: String
+    private var watchers: [String: DispatchSourceFileSystemObject] = [:]
+    private var pending: DispatchWorkItem?
+    private var dirWatcher: DispatchSourceFileSystemObject?
+
+    init(path: String = USReviewStore.defaultPath) {
+        self.path = path
+        arm()
+        reload()
+    }
+
+    var groups: (active: [USRow], stopped: [USRow]) { USReviewLogic.groupUS(snapshot.us) }
+
+    func reload() {
+        arm()
+        if let s = Self.load(path: path) { snapshot = s; engineInstalled = true }
+        else { snapshot = USSnapshot(); engineInstalled = false }
+    }
+
+    // Watch the db and its WAL (the engine writes mostly to the WAL); re-arm when a file is replaced or appears later.
+    private func arm() {
+        for p in [path, path + "-wal"] where watchers[p] == nil { watchFile(p) }
+        if dirWatcher == nil { watchDir() }
+    }
+
+    private func schedule() {
+        pending?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.reload() }
+        pending = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+    }
+
+    private func watchFile(_ p: String) {
+        let fd = open(p, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .extend, .attrib, .delete, .rename], queue: .main)
+        src.setEventHandler { [weak self, weak src] in
+            if let src, src.data.contains(.delete) || src.data.contains(.rename) {
+                src.cancel()
+                self?.watchers[p] = nil
+            }
+            self?.schedule()
+        }
+        src.setCancelHandler { close(fd) }
+        src.resume()
+        watchers[p] = src
+    }
+
+    private func watchDir() {
+        let dir = (path as NSString).deletingLastPathComponent
+        let fd = open(dir, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write], queue: .main)
+        src.setEventHandler { [weak self] in self?.schedule() }
+        src.setCancelHandler { close(fd) }
+        src.resume()
+        dirWatcher = src
+    }
+
+    deinit {
+        watchers.values.forEach { $0.cancel() }
+        dirWatcher?.cancel()
+    }
+
+    // MARK: read-only loading
+
+    /// nil when the file is missing or can't be opened/read.
+    nonisolated static func load(path: String) -> USSnapshot? {
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 2000)
+        var s = USSnapshot()
+        guard let us = query(db, "SELECT key,title,state,jira_status,added_at,stopped_at,reopened_at,dismissed_at FROM us ORDER BY added_at DESC", { st in
+            USRow(key: txt(st, 0), title: txt(st, 1), state: txt(st, 2), jiraStatus: txt(st, 3), addedAt: sqlite3_column_double(st, 4),
+                  stoppedAt: dbl(st, 5), reopenedAt: dbl(st, 6), dismissedAt: dbl(st, 7))
+        }) else { return nil }
+        s.us = us
+
+        let prs = query(db, """
+            SELECT pu.us_key,p.id,p.repo,p.number,p.title,p.url,p.head_ref,p.head_sha,p.is_draft,p.state,p.last_push_at,p.reviewed_sha,p.chat_session,pu.link,pu.missed_at
+            FROM pr_us pu JOIN prs p ON p.id = pu.pr_id ORDER BY p.last_push_at DESC
+            """, { st in
+            (txt(st, 0), PRRow(id: sqlite3_column_int64(st, 1), repo: txt(st, 2), number: Int(sqlite3_column_int64(st, 3)), title: txt(st, 4), url: txt(st, 5),
+                               headRef: txt(st, 6), headSha: txt(st, 7), isDraft: sqlite3_column_int(st, 8) != 0, state: txt(st, 9),
+                               lastPushAt: sqlite3_column_double(st, 10), reviewedSha: optTxt(st, 11), chatSession: optTxt(st, 12),
+                               link: txt(st, 13), missedAt: dbl(st, 14)))
+        }) ?? []
+        for (k, p) in prs { s.prsByUS[k, default: []].append(p) }
+
+        let runs = query(db, "SELECT id,us_key,pr_id,trigger,mode,head_sha,status,attempts,queued_at,started_at,finished_at,error FROM runs ORDER BY id DESC", { st in
+            RunRow(id: sqlite3_column_int64(st, 0), usKey: txt(st, 1), prId: sqlite3_column_int64(st, 2), trigger: txt(st, 3), mode: txt(st, 4), headSha: txt(st, 5),
+                   status: txt(st, 6), attempts: Int(sqlite3_column_int(st, 7)), queuedAt: sqlite3_column_double(st, 8),
+                   startedAt: dbl(st, 9), finishedAt: dbl(st, 10), error: optTxt(st, 11))
+        }) ?? []
+        for r in runs { s.runsByPR[r.prId, default: []].append(r) }
+
+        let drafts = query(db, """
+            SELECT id,run_id,us_key,pr_id,kind,severity,path,line,line_text,body,skill,head_sha,status,edited,updated_after_chat,github_url,created_at
+            FROM drafts ORDER BY id
+            """, { st in
+            DraftRow(id: sqlite3_column_int64(st, 0), runId: sqlite3_column_int64(st, 1), usKey: txt(st, 2), prId: sqlite3_column_int64(st, 3), kind: txt(st, 4),
+                     severity: txt(st, 5), path: optTxt(st, 6), line: sqlite3_column_type(st, 7) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(st, 7)),
+                     lineText: optTxt(st, 8), body: txt(st, 9), skill: txt(st, 10), headSha: txt(st, 11), status: txt(st, 12),
+                     edited: sqlite3_column_int(st, 13) != 0, updatedAfterChat: sqlite3_column_int(st, 14) != 0, githubUrl: optTxt(st, 15),
+                     createdAt: sqlite3_column_double(st, 16))
+        }) ?? []
+        for d in drafts { s.draftsByPR[d.prId, default: []].append(d) }
+
+        let props = query(db, "SELECT id,us_key,section,text,status,created_at FROM proposals WHERE status='open' ORDER BY id", { st in
+            ProposalRow(id: sqlite3_column_int64(st, 0), usKey: txt(st, 1), section: txt(st, 2), text: txt(st, 3), status: txt(st, 4), createdAt: sqlite3_column_double(st, 5))
+        }) ?? []
+        for p in props { s.proposalsByUS[p.usKey, default: []].append(p) }
+
+        s.pollingOn = query(db, "SELECT value FROM kv WHERE key='polling'", { txt($0, 0) })?.first == "on"
+        s.lastTick = query(db, "SELECT at,outcome,prs_seen,enqueued,error FROM tick_log ORDER BY id DESC LIMIT 1", { st in
+            TickRow(at: sqlite3_column_double(st, 0), outcome: txt(st, 1), prsSeen: Int(sqlite3_column_int(st, 2)), enqueued: Int(sqlite3_column_int(st, 3)), error: optTxt(st, 4))
+        })?.first
+        return s
+    }
+
+    nonisolated private static func query<T>(_ db: OpaquePointer?, _ sql: String, _ row: (OpaquePointer?) -> T) -> [T]? {
+        var st: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(st) }
+        var out: [T] = []
+        while sqlite3_step(st) == SQLITE_ROW { out.append(row(st)) }
+        return out
+    }
+
+    nonisolated private static func txt(_ st: OpaquePointer?, _ i: Int32) -> String {
+        sqlite3_column_text(st, i).map { String(cString: $0) } ?? ""
+    }
+    nonisolated private static func optTxt(_ st: OpaquePointer?, _ i: Int32) -> String? {
+        sqlite3_column_type(st, i) == SQLITE_NULL ? nil : txt(st, i)
+    }
+    nonisolated private static func dbl(_ st: OpaquePointer?, _ i: Int32) -> Double? {
+        sqlite3_column_type(st, i) == SQLITE_NULL ? nil : sqlite3_column_double(st, i)
+    }
+}

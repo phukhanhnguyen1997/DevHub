@@ -307,6 +307,52 @@ func usReviewShortcuts() {
     check(ShortcutStore.defaults()["tab.\(Tab.usReview.rawValue)"] == nil && Tab.defaultOrder.count == 10, "shortcuts: 10th tab has no default combo")
     check(ShortcutRecorder.allowsBare("usreview.post") && !ShortcutRecorder.allowsBare("tab.notes"), "shortcuts: bare keys only for usreview ids")
 }
-usReviewShortcuts(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
+func usReviewStore() {
+    let us = { (k: String, st: String, stopped: Double?, dis: Double?) in USRow(key: k, title: "", state: st, jiraStatus: "", addedAt: 1, stoppedAt: stopped, reopenedAt: nil, dismissedAt: dis) }
+    let g = USReviewLogic.groupUS([us("A", "running", nil, nil), us("B", "stopped", 10, nil), us("C", "auto-stopped", 20, nil), us("D", "stopped", 30, 31)])
+    check(g.active.map(\.key) == ["A"] && g.stopped.map(\.key) == ["C", "B"], "usreview: groupUS splits, hides dismissed, newest stop first")
+    let pr = { (sha: String, reviewed: String?, chat: String?, missed: Double?) in PRRow(id: 1, repo: "r", number: 1, title: "", url: "", headRef: "", headSha: sha, isDraft: false, state: "OPEN", lastPushAt: 0, reviewedSha: reviewed, chatSession: chat, link: "key", missedAt: missed) }
+    let run = { (st: String) in RunRow(id: 1, usKey: "A", prId: 1, trigger: "pr", mode: "first", headSha: "s", status: st, attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil) }
+    let draft = { (st: String) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "major", path: nil, line: nil, lineText: nil, body: "b", skill: "s", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
+    check(USReviewLogic.prBadge(pr("s", nil, nil, nil), runs: [run("running")], drafts: []) == .running, "usreview: badge running")
+    check(USReviewLogic.prBadge(pr("s", nil, "warp", nil), runs: [run("ok")], drafts: [draft("open")]) == .chatting, "usreview: badge chatting beats drafts")
+    check(USReviewLogic.prBadge(pr("s", "s", nil, 5), runs: [], drafts: []) == .missed, "usreview: badge missed")
+    check(USReviewLogic.prBadge(pr("s", "s", nil, nil), runs: [run("ok")], drafts: [draft("open"), draft("open"), draft("stale"), draft("posted")]) == .needsAction(2), "usreview: badge needsAction counts open only")
+    check(USReviewLogic.prBadge(pr("s", "s", nil, nil), runs: [run("ok")], drafts: [draft("posted")]) == .reviewed, "usreview: badge reviewed")
+    check(USReviewLogic.prBadge(pr("new", "s", nil, nil), runs: [run("ok")], drafts: []) == .waitingSettle, "usreview: badge waitingSettle when sha not reviewed")
+    check(USReviewLogic.draftActions(draft("stale")) == [.edit, .drop, .chat], "usreview: stale draft cannot post/pending")
+    check(USReviewLogic.draftActions(draft("open")).isSuperset(of: [.post, .pending]) && USReviewLogic.draftActions(draft("posted")).isEmpty, "usreview: open draft actions, decided draft none")
+
+    let path = NSTemporaryDirectory() + "usr-\(UUID().uuidString).sqlite"
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    check(USReviewStore.load(path: path) == nil, "usreview: missing db loads nil")
+    var db: OpaquePointer?
+    sqlite3_open(path, &db)
+    let ddl = """
+    CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE us (key TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, jira_status TEXT NOT NULL DEFAULT '', added_at REAL NOT NULL, stopped_at REAL, reopened_at REAL, dismissed_at REAL);
+    CREATE TABLE prs (id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, head_ref TEXT NOT NULL, head_sha TEXT NOT NULL, is_draft INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, gh_updated_at REAL NOT NULL, last_push_at REAL NOT NULL, reviewed_sha TEXT, chat_session TEXT);
+    CREATE TABLE pr_us (pr_id INTEGER NOT NULL, us_key TEXT NOT NULL, link TEXT NOT NULL, missed_at REAL);
+    CREATE TABLE runs (id INTEGER PRIMARY KEY AUTOINCREMENT, us_key TEXT NOT NULL, pr_id INTEGER NOT NULL, event_id TEXT NOT NULL, trigger TEXT NOT NULL, mode TEXT NOT NULL, head_sha TEXT NOT NULL, since_sha TEXT, skills TEXT NOT NULL, session TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, pid INTEGER, queued_at REAL NOT NULL, started_at REAL, finished_at REAL, error TEXT);
+    CREATE TABLE drafts (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, us_key TEXT NOT NULL, pr_id INTEGER NOT NULL, kind TEXT NOT NULL, severity TEXT NOT NULL, path TEXT, line INTEGER, line_text TEXT, in_reply_to INTEGER, body TEXT NOT NULL, skill TEXT NOT NULL, head_sha TEXT NOT NULL, status TEXT NOT NULL, edited INTEGER NOT NULL DEFAULT 0, updated_after_chat INTEGER NOT NULL DEFAULT 0, github_url TEXT, created_at REAL NOT NULL, decided_at REAL);
+    CREATE TABLE proposals (id INTEGER PRIMARY KEY AUTOINCREMENT, us_key TEXT NOT NULL, run_id INTEGER, section TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL, decided_at REAL);
+    CREATE TABLE tick_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, outcome TEXT NOT NULL, prs_seen INTEGER NOT NULL DEFAULT 0, enqueued INTEGER NOT NULL DEFAULT 0, error TEXT);
+    INSERT INTO kv VALUES ('polling','on');
+    INSERT INTO us (key,title,state,added_at) VALUES ('OMP-1','t','running',1);
+    INSERT INTO prs (repo,number,title,url,head_ref,head_sha,state,gh_updated_at,last_push_at,chat_session) VALUES ('o/r',7,'pr','u','b','abc','OPEN',1,2,'warp');
+    INSERT INTO pr_us VALUES (1,'OMP-1','key',9);
+    INSERT INTO runs (us_key,pr_id,event_id,trigger,mode,head_sha,skills,session,status,queued_at) VALUES ('OMP-1',1,'e1','pr','first','abc','[]','s','ok',1),('OMP-1',1,'e2','push','followup','abc','[]','s','running',2);
+    INSERT INTO drafts (run_id,us_key,pr_id,kind,severity,path,line,body,skill,head_sha,status,created_at) VALUES (1,'OMP-1',1,'comment','major','a.ts',4,'body','s','abc','stale',3);
+    INSERT INTO proposals (us_key,section,text,status,created_at) VALUES ('OMP-1','Rules','x','open',1),('OMP-1','Rules','y','approved',1);
+    INSERT INTO tick_log (at,outcome,prs_seen,enqueued) VALUES (1,'ok',3,1),(2,'error',0,0);
+    """
+    sqlite3_exec(db, ddl, nil, nil, nil); sqlite3_close(db)
+    let snap = USReviewStore.load(path: path)
+    let p = snap?.prsByUS["OMP-1"]?.first
+    check(snap?.us.first?.key == "OMP-1" && p?.number == 7 && p?.chatSession == "warp" && p?.missedAt == 9, "usreview: load joins prs via pr_us")
+    check(snap?.runsByPR[1]?.first?.status == "running" && snap?.draftsByPR[1]?.first?.line == 4 && snap?.draftsByPR[1]?.first?.status == "stale", "usreview: load runs newest first and drafts by PR")
+    check(snap?.proposalsByUS["OMP-1"]?.count == 1 && snap?.pollingOn == true && snap?.lastTick?.outcome == "error", "usreview: load open proposals, polling, last tick")
+}
+usReviewStore(); usReviewShortcuts(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

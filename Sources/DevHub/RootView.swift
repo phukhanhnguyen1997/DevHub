@@ -133,7 +133,7 @@ struct RootView: View {
             case .vault: VaultView()
             case .tools: ToolsView()
             case .skills: SkillsView()
-            case .usReview: Text("US Review").foregroundStyle(.secondary)
+            case .usReview: USReviewPlaceholder()
             }
         }
         .sheet(isPresented: $app.showPalette) { PaletteView() }
@@ -166,5 +166,13 @@ struct SidebarRow: View {
             if let combo { Text(combo.display).font(.system(size: 10)).foregroundStyle(.tertiary) }
         }
         .padding(.vertical, 2)
+    }
+}
+
+// Replaced by the real two-pane view in the next task.
+struct USReviewPlaceholder: View {
+    @StateObject private var store = USReviewStore()
+    var body: some View {
+        Text(store.engineInstalled ? "US Review" : USReviewStore.emptyMessage).foregroundStyle(.secondary)
     }
 }
