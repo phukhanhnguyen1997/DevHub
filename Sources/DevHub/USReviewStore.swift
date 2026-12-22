@@ -87,11 +87,11 @@ struct USSnapshot {
 }
 
 enum USReviewLogic {
-    /// Stopped group = stopped/auto-stopped and not dismissed, newest stop first. Everything else (incl. dismissed) is dropped from view or stays active.
+    /// Stopped group = stopped/auto-stopped, newest stop first. Dismissed rows stay here; dismissing only hides the reopened banner.
     static func groupUS(_ rows: [USRow]) -> (active: [USRow], stopped: [USRow]) {
         let isStopped = { (r: USRow) in r.state == "stopped" || r.state == "auto-stopped" }
         let active = rows.filter { !isStopped($0) }
-        let stopped = rows.filter { isStopped($0) && $0.dismissedAt == nil }
+        let stopped = rows.filter { isStopped($0) }
             .sorted { ($0.stoppedAt ?? 0) > ($1.stoppedAt ?? 0) }
         return (active, stopped)
     }
@@ -104,9 +104,29 @@ enum USReviewLogic {
         return new.filter { terminalNotified.contains($0.status) && before[$0.id] != $0.status }.sorted { $0.id < $1.id }
     }
 
-    /// Drafts awaiting a decision across all US (sidebar badge).
+    /// Open drafts of followed (active) US only: drafts of stopped US are not reachable in the UI (sidebar badge).
     static func openDraftCount(_ s: USSnapshot) -> Int {
-        s.draftsByPR.values.reduce(0) { $0 + $1.filter { $0.status == "open" }.count }
+        let active = Set(groupUS(s.us).active.map(\.key))
+        return s.draftsByPR.values.reduce(0) { $0 + $1.filter { $0.status == "open" && active.contains($0.usKey) }.count }
+    }
+
+    /// Cheap digest of everything `us health` reports on (runs, draft outcomes, last tick). Equal digests mean a health refresh would show the same thing.
+    static func healthFingerprint(_ s: USSnapshot) -> String {
+        let runs = s.runsByPR.values.flatMap { $0 }.sorted { $0.id < $1.id }
+            .map { "\($0.id):\($0.status):\($0.startedAt ?? 0):\($0.finishedAt ?? 0)" }.joined(separator: ",")
+        let drafts = s.draftsByPR.values.flatMap { $0 }.sorted { $0.id < $1.id }
+            .map { "\($0.id):\($0.status):\($0.edited)" }.joined(separator: ",")
+        let tick = s.lastTick.map { "\($0.at):\($0.outcome):\($0.error ?? "")" } ?? "-"
+        return "\(runs)|\(drafts)|\(tick)"
+    }
+
+    enum HealthStep: Equatable { case refresh, skip, deferred }
+
+    /// `us health` itself touches the db's -wal/-shm, which wakes the watcher; refreshing only on a changed fingerprint breaks that loop.
+    /// A change that lands while a refresh is in flight is deferred, not dropped.
+    static func healthStep(current: String, lastRequested: String?, busy: Bool) -> HealthStep {
+        if current == lastRequested { return .skip }
+        return busy ? .deferred : .refresh
     }
 
     /// `<repo>#<n>` with the org prefix dropped, as the engine prints it.
@@ -144,6 +164,8 @@ final class USReviewStore: ObservableObject {
     private var knownRuns: [RunRow]?   // nil until the first successful load, so the initial load never notifies
     private let notify: (String, String, [String: String]) -> Void
     private var healthBusy = false
+    private var healthDirty = false
+    private var healthFingerprint: String?
     private let refreshesHealth: Bool
 
     static let emptyMessage = "Engine not installed — run `us-review/bin/install.sh`"
@@ -174,7 +196,7 @@ final class USReviewStore: ObservableObject {
             if let old = knownRuns { USReviewLogic.newlyFinished(old, all).forEach { announce($0, in: s) } }
             knownRuns = all
             snapshot = s; engineInstalled = true; lastError = nil
-            refreshHealth()
+            refreshHealth(fingerprint: USReviewLogic.healthFingerprint(s))
         case .missing: snapshot = USSnapshot(); engineInstalled = false; lastError = nil
         case .failed(let m): engineInstalled = true; lastError = m   // db file exists but is unreadable, so it is installed; keep the previous snapshot; a transient lock/read error must not look like "not installed"
         }
@@ -192,13 +214,27 @@ final class USReviewStore: ObservableObject {
         }
     }
 
+    /// Explicit refresh (Health sheet opened): always runs, since the user asked for current data.
     func refreshHealth() {
-        guard refreshesHealth, !healthBusy else { return }
+        healthFingerprint = nil
+        refreshHealth(fingerprint: USReviewLogic.healthFingerprint(snapshot))
+    }
+
+    /// Called after each successful reload; runs `us health` only when the snapshot changed in a way health can show.
+    func refreshHealth(fingerprint: String) {
+        guard refreshesHealth else { return }
+        switch USReviewLogic.healthStep(current: fingerprint, lastRequested: healthFingerprint, busy: healthBusy) {
+        case .skip: return
+        case .deferred: healthDirty = true; return
+        case .refresh: break
+        }
+        healthFingerprint = fingerprint
         healthBusy = true
         Task { @MainActor in
             let r = await USReviewCLI.run(["health", "--json"])
             healthBusy = false
             if r.ok, let h = USHealth.parse(r.stdout) { health = h }
+            if healthDirty { healthDirty = false; reload() }
         }
     }
 
@@ -236,7 +272,11 @@ final class USReviewStore: ObservableObject {
         let fd = open(dir, O_EVTONLY)
         guard fd >= 0 else { return }
         let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write], queue: .main)
-        src.setEventHandler { [weak self] in self?.schedule() }
+        // The dir also holds unrelated files (clipboard.sqlite, health's own -wal/-shm churn); only a db/-wal that appeared unwatched matters.
+        src.setEventHandler { [weak self] in
+            guard let self else { return }
+            if [self.path, self.path + "-wal"].contains(where: { self.watchers[$0] == nil && FileManager.default.fileExists(atPath: $0) }) { self.schedule() }
+        }
         src.setCancelHandler { close(fd) }
         src.resume()
         dirWatcher = src

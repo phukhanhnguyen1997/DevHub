@@ -576,7 +576,7 @@ struct USReviewView: View {
             .padding(.horizontal, 7).padding(.vertical, 2).background(UST.blueBg, in: Capsule())
             .accessibilityElement(children: .combine).accessibilityValue("Running review")
             if let r = run { meta("started \(relative(r.startedAt ?? r.queuedAt))") }
-            if locked { lockChip } else {
+            if locked { lockChip } else if run?.status == "running" {
                 Button("■ Stop") { perform(key, [.stopRuns(pr: "\(pr.repo)#\(pr.number)")]) }
                     .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains(key))
                     .accessibilityLabel("Stop the review run of \(repoName(pr))")

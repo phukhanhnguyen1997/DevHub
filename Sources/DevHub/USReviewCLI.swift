@@ -62,16 +62,18 @@ enum USReviewCLI {
         return line ?? "us exited with code \(code)"
     }
 
-    static func run(_ args: [String], executable: String = defaultPath) async -> USCLIResult {
+    static let defaultTimeout: TimeInterval = 60
+
+    static func run(_ args: [String], executable: String = defaultPath, timeout: TimeInterval = defaultTimeout) async -> USCLIResult {
         await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
-                cont.resume(returning: runSync(args, executable: executable))
+                cont.resume(returning: runSync(args, executable: executable, timeout: timeout))
             }
         }
     }
 
-    static func run(_ action: USReviewCLIAction, executable: String = defaultPath) async -> USCLIResult {
-        await run(argv(for: action), executable: executable)
+    static func run(_ action: USReviewCLIAction, executable: String = defaultPath, timeout: TimeInterval = defaultTimeout) async -> USCLIResult {
+        await run(argv(for: action), executable: executable, timeout: timeout)
     }
 
     /// Writes the body to a temp file for `draft <id> edit --body-file`, runs it, then removes the file.
@@ -83,7 +85,7 @@ enum USReviewCLI {
         return await run(.edit(id: id, bodyFile: file), executable: executable)
     }
 
-    private static func runSync(_ args: [String], executable: String) -> USCLIResult {
+    private static func runSync(_ args: [String], executable: String, timeout: TimeInterval) -> USCLIResult {
         guard FileManager.default.isExecutableFile(atPath: executable) else {
             return USCLIResult(code: 127, stderr: "us CLI not found at \(executable)")
         }
@@ -95,6 +97,13 @@ enum USReviewCLI {
         p.standardError = err
         p.standardOutput = out
         do { try p.run() } catch { return USCLIResult(code: 126, stderr: error.localizedDescription) }
+        var timedOut = false
+        let lock = NSLock()
+        let killer = DispatchWorkItem {
+            lock.lock(); timedOut = true; lock.unlock()
+            p.terminate()
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
         // Drain stdout on its own thread so neither pipe can fill and stall the child.
         var outData = Data()
         let drained = DispatchGroup()
@@ -103,6 +112,9 @@ enum USReviewCLI {
         let data = err.fileHandleForReading.readDataToEndOfFile()
         drained.wait()
         p.waitUntilExit()
+        killer.cancel()
+        lock.lock(); let didTimeOut = timedOut; lock.unlock()
+        if didTimeOut { return USCLIResult(code: 124, stderr: "us timed out after \(Int(timeout))s and was stopped") }
         return USCLIResult(code: p.terminationStatus, stderr: String(decoding: data, as: UTF8.self), stdout: String(decoding: outData, as: UTF8.self))
     }
 }

@@ -311,7 +311,7 @@ func usReviewShortcuts() {
 func usReviewStore() {
     let us = { (k: String, st: String, stopped: Double?, dis: Double?) in USRow(key: k, title: "", state: st, jiraStatus: "", addedAt: 1, stoppedAt: stopped, reopenedAt: nil, dismissedAt: dis) }
     let g = USReviewLogic.groupUS([us("A", "running", nil, nil), us("B", "stopped", 10, nil), us("C", "auto-stopped", 20, nil), us("D", "stopped", 30, 31)])
-    check(g.active.map(\.key) == ["A"] && g.stopped.map(\.key) == ["C", "B"], "usreview: groupUS splits, hides dismissed, newest stop first")
+    check(g.active.map(\.key) == ["A"] && g.stopped.map(\.key) == ["D", "C", "B"], "usreview: groupUS splits, keeps dismissed in stopped, newest stop first")
     let pr = { (sha: String, reviewed: String?, chat: String?, missed: Double?) in PRRow(id: 1, repo: "r", number: 1, title: "", url: "", headRef: "", headSha: sha, isDraft: false, state: "OPEN", lastPushAt: 0, reviewedSha: reviewed, chatSession: chat, link: "key", missedAt: missed) }
     let run = { (st: String) in RunRow(id: 1, usKey: "A", prId: 1, trigger: "pr", mode: "first", headSha: "s", status: st, attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil) }
     let draft = { (st: String) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "major", path: nil, line: nil, lineText: nil, body: "b", skill: "s", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
@@ -324,6 +324,18 @@ func usReviewStore() {
     check(USReviewLogic.draftActions(draft("stale")) == [.recheck, .drop, .chat], "usreview: stale draft offers only recheck/chat/drop")
     check(USReviewLogic.draftActions(draft("open"), locked: true).isEmpty && USReviewLogic.draftActions(draft("stale"), locked: true).isEmpty, "usreview: chat lock disables all actions")
     check(USReviewLogic.draftActions(draft("open")).isSuperset(of: [.post, .pending]) && USReviewLogic.draftActions(draft("posted")).isEmpty, "usreview: open draft actions, decided draft none")
+
+    var fsnap = USSnapshot()
+    fsnap.us = [us("A", "running", nil, nil), us("B", "stopped", 10, nil)]
+    fsnap.draftsByPR = [1: [draft("open"), draft("open")], 2: [DraftRow(id: 9, runId: 1, usKey: "B", prId: 2, kind: "comment", severity: "major", path: nil, line: nil, lineText: nil, body: "b", skill: "s", headSha: "s", status: "open", edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0)]]
+    check(USReviewLogic.openDraftCount(fsnap) == 2, "usreview badge: drafts of stopped US are not counted")
+    let fp = USReviewLogic.healthFingerprint(fsnap)
+    check(fp == USReviewLogic.healthFingerprint(fsnap), "usreview health: fingerprint stable for identical snapshot")
+    var changed = fsnap; changed.runsByPR[1] = [run("failed")]
+    check(fp != USReviewLogic.healthFingerprint(changed), "usreview health: fingerprint changes when a run appears")
+    check(USReviewLogic.healthStep(current: fp, lastRequested: fp, busy: false) == .skip, "usreview health: unchanged data after health's own wal churn does not refresh (loop break)")
+    check(USReviewLogic.healthStep(current: fp, lastRequested: nil, busy: false) == .refresh && USReviewLogic.healthStep(current: fp, lastRequested: "x", busy: false) == .refresh, "usreview health: first load and changed data refresh")
+    check(USReviewLogic.healthStep(current: fp, lastRequested: "x", busy: true) == .deferred && USReviewLogic.healthStep(current: fp, lastRequested: fp, busy: true) == .skip, "usreview health: change while in flight is deferred, not dropped")
 
     let path = NSTemporaryDirectory() + "usr-\(UUID().uuidString).sqlite"
     defer { try? FileManager.default.removeItem(atPath: path) }
@@ -398,7 +410,7 @@ func usReviewStore() {
         sqlite3_exec(w, "UPDATE runs SET status='failed' WHERE id=2;", nil, nil, nil); sqlite3_close(w)
         watched.reload()
         check(posted.count == 2 && posted[1].0 == "Review failed" && posted[1].1 == "OMP-1 · r#7", "usreview notify: run turning failed posts 'Review failed'")
-        check(USReviewLogic.openDraftCount(watched.snapshot) == 2, "usreview badge: counts open drafts across all US, not stale ones")
+        check(USReviewLogic.openDraftCount(watched.snapshot) == 2, "usreview badge: counts open drafts of active US, not stale ones")
     }
 }
 func usReviewHealth() {
@@ -476,12 +488,17 @@ func usReviewCLI() {
     let fake = dir + "/us"
     try? "#!/bin/sh\necho \"args:$*\" >&2\n[ \"$1\" = draft ] && [ \"$3\" = edit ] && cat \"$5\" >&2\nexit 3\n".write(toFile: fake, atomically: true, encoding: .utf8)
     chmod(fake, 0o755)
+    let slow = dir + "/slow"
+    try? "#!/bin/sh\nexec sleep 30\n".write(toFile: slow, atomically: true, encoding: .utf8)
+    chmod(slow, 0o755)
     let sema = DispatchSemaphore(value: 0)
-    var r1 = USCLIResult(code: -1, stderr: ""), r2 = r1, r3 = r1
+    var r1 = USCLIResult(code: -1, stderr: ""), r2 = r1, r3 = r1, r4 = r1
+    let t0 = Date()
     Task.detached {
         r1 = await USReviewCLI.run(["follow", "K-1"], executable: fake)
         r2 = await USReviewCLI.edit(id: 4, body: "hello body", executable: fake)
         r3 = await USReviewCLI.run(["x"], executable: dir + "/missing")
+        r4 = await USReviewCLI.run(["health"], executable: slow, timeout: 0.5)
         sema.signal()
     }
     sema.wait()
@@ -490,6 +507,7 @@ func usReviewCLI() {
     let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()))?.filter { $0.hasPrefix("us-draft-4-") } ?? []
     check(leftovers.isEmpty, "uscli edit: temp file removed")
     check(r3.code == 127, "uscli run: missing executable is 127")
+    check(r4.code == 124 && r4.stderr.contains("timed out") && Date().timeIntervalSince(t0) < 10, "uscli run: hung us is terminated with a timeout result")
     try? FileManager.default.removeItem(atPath: dir)
 }
 usReviewView(); usReviewHealth(); usReviewStore(); usReviewShortcuts(); usReviewCLI(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
