@@ -18,14 +18,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         asked = true
     }
 
-    static func post(_ title: String, _ body: String, tab: Tab, profile: UUID?) {
+    static func post(_ title: String, _ body: String, tab: Tab, profile: UUID?, extra: [String: String] = [:]) {
         let c = UNUserNotificationCenter.current()
         if !shared.asked { shared.setup() }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
-        var info: [String: String] = ["tab": tab.rawValue]
+        var info = extra
+        info["tab"] = tab.rawValue
         if let profile { info["profile"] = profile.uuidString }
         content.userInfo = info
         c.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))

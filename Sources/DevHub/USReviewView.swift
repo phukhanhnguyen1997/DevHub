@@ -130,7 +130,7 @@ private struct PendingLink: Identifiable { let url: String; var id: String { url
 
 struct USReviewView: View {
     @EnvironmentObject var app: AppState
-    @StateObject private var store = USReviewStore()
+    @EnvironmentObject private var store: USReviewStore
     @ObservedObject private var shortcuts = ShortcutStore.shared
 
     @State private var selectedUS: String?
@@ -183,8 +183,25 @@ struct USReviewView: View {
         .environment(\.colorScheme, .light)
         .sheet(isPresented: $showHealth) { healthSheet }
         .sheet(item: $pendingLink) { linkPicker($0) }
-        .onAppear(perform: installKeys)
+        .onAppear { installKeys(); openTarget() }
         .onDisappear(perform: removeKeys)
+        .onChange(of: app.openUSReview) { _, _ in openTarget() }
+        .onChange(of: store.snapshot.prsByUS) { _, _ in openTarget() }
+    }
+
+    // A notification tap selects the US and expands the PR. If the PR is not loaded yet, the target stays until the next snapshot.
+    private func openTarget() {
+        guard let t = app.openUSReview else { return }
+        let keys = t.us.map { [$0] } ?? store.groups.active.map(\.key)
+        for k in keys {
+            if let pr = snap.prsByUS[k]?.first(where: { USReviewLogic.prLabel($0) == t.pr }) {
+                selectedUS = k
+                selectedDraft = nil
+                expanded.insert(pr.id)
+                app.openUSReview = nil
+                return
+            }
+        }
     }
 
     // MARK: header + banners
@@ -208,13 +225,22 @@ struct USReviewView: View {
             if let t = snap.lastTick {
                 Text("Last poll \(relative(t.at))").font(.system(size: 12)).foregroundStyle(UST.muted)
             }
-            Button { showHealth = true } label: { USPill(text: "● Health", ink: UST.gray, bg: UST.grayBg) }
+            Button { showHealth = true } label: { healthChip }
                 .buttonStyle(.plain).disabled(!store.engineInstalled).accessibilityLabel("Open run health")
             Spacer()
         }
         .padding(.vertical, 9).padding(.horizontal, 14)
         .background(UST.card)
         .overlay(alignment: .bottom) { Rectangle().fill(UST.hairline).frame(height: 1) }
+    }
+
+    @ViewBuilder private var healthChip: some View {
+        if let h = store.health {
+            if h.warnings == 0 { USPill(text: "● Healthy", ink: UST.green, bg: UST.greenBg) }
+            else { USPill(text: "● \(h.warnings) warning\(h.warnings == 1 ? "" : "s")", ink: UST.orange, bg: UST.orangeBg) }
+        } else {
+            USPill(text: "● Health", ink: UST.gray, bg: UST.grayBg)
+        }
     }
 
     @ViewBuilder private var banners: some View {
@@ -912,17 +938,70 @@ struct USReviewView: View {
     // MARK: sheets
 
     private var healthSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Run health").font(.system(size: 15, weight: .bold))
-            Text("Failed runs, stuck runs and the edit/drop rate per skill will be listed here.")
-                .font(.system(size: 12)).foregroundStyle(UST.muted)
-            if let t = snap.lastTick {
-                Text("Last poll \(relative(t.at)): \(t.outcome)\(t.error.map { " — \($0)" } ?? "")").font(.system(size: 12)).foregroundStyle(UST.ink2)
+        let h = store.health
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Run health").font(.system(size: 15, weight: .bold)).foregroundStyle(UST.ink)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let h {
+                        healthSection("Failed runs (last 7 days)", empty: h.failedRuns.isEmpty ? "No failed runs" : nil) {
+                            ForEach(h.failedRuns) { r in
+                                healthRow(title: r.pr, detail: "\(relative(r.at)) — \(r.error ?? "no error text")", error: errors["health-\(r.runId)"],
+                                          action: "Retry", busyKey: "health-\(r.runId)", run: [.recheck(target: r.pr)])
+                            }
+                        }
+                        healthSection("Stuck runs", empty: h.stuckRuns.isEmpty ? "No stuck runs" : nil) {
+                            ForEach(h.stuckRuns) { r in
+                                healthRow(title: r.pr, detail: "running since \(relative(r.startedAt))", error: errors["health-\(r.runId)"],
+                                          action: "■ Stop", busyKey: "health-\(r.runId)", run: [.stopRuns(pr: r.pr)])
+                            }
+                        }
+                        healthSection("Edit / drop rate per skill", empty: h.perSkill.isEmpty ? "No drafts yet" : nil) {
+                            ForEach(h.perSkill) { s in
+                                HStack {
+                                    Text(s.skill).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(UST.ink)
+                                    Spacer()
+                                    Text("\(s.edited) edited · \(s.dropped) dropped · \(Int((s.editDropRate * 100).rounded()))%").font(.system(size: 12)).foregroundStyle(UST.ink2)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                        if let t = h.lastTick {
+                            Text("Last poll \(relative(t.at)): \(t.outcome)\(t.error.map { " — \($0)" } ?? "")").font(.system(size: 12)).foregroundStyle(UST.ink2)
+                        }
+                    } else {
+                        Text("Health is not available — the us CLI did not return it.").font(.system(size: 12)).foregroundStyle(UST.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxHeight: 420)
             HStack { Spacer(); Button("Close") { showHealth = false }.keyboardShortcut(.cancelAction) }
         }
         .padding(20).frame(width: 560)
         .environment(\.colorScheme, .light)
+        .onAppear { store.refreshHealth() }
+    }
+
+    private func healthSection<C: View>(_ title: String, empty: String?, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(UST.muted)
+            if let empty { Text(empty).font(.system(size: 12)).foregroundStyle(UST.muted) }
+            content()
+        }
+    }
+
+    private func healthRow(title: String, detail: String, error: String?, action: String, busyKey: String, run: [USReviewCLIAction]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(UST.ink)
+                Text(detail).font(.system(size: 12)).foregroundStyle(UST.ink2).lineLimit(2)
+                Spacer()
+                Button(action) { perform(busyKey, run) { store.reload() } }
+                    .buttonStyle(USButtonStyle(kind: .secondary)).disabled(busy.contains(busyKey))
+            }
+            if let error { Text(error).font(.system(size: 11.5)).foregroundStyle(UST.red) }
+        }
     }
 
     private func linkPicker(_ link: PendingLink) -> some View {

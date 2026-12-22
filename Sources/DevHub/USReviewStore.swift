@@ -47,6 +47,29 @@ enum PRBadge: Equatable {
 
 enum DraftAction: Hashable { case post, pending, edit, drop, chat, recheck }
 
+/// `us health --json` (engine src/cli/health.mjs). No run counts by design.
+struct USHealth: Equatable {
+    struct Failed: Equatable, Identifiable { var runId: Int64, pr: String, error: String?, at: Double; var id: Int64 { runId } }
+    struct Stuck: Equatable, Identifiable { var runId: Int64, pr: String, startedAt: Double; var id: Int64 { runId } }
+    struct Skill: Equatable, Identifiable { var skill: String, posted: Int, edited: Int, dropped: Int, editDropRate: Double; var id: String { skill } }
+    struct Tick: Equatable { var at: Double, outcome: String, error: String? }
+    var failedRuns: [Failed] = [], stuckRuns: [Stuck] = [], perSkill: [Skill] = []
+    var lastTick: Tick?
+    var warnings: Int { failedRuns.count + stuckRuns.count }
+
+    static func parse(_ json: String) -> USHealth? {
+        guard let o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return nil }
+        func num(_ v: Any?) -> Double { (v as? NSNumber)?.doubleValue ?? 0 }
+        let arr = { (k: String) in o[k] as? [[String: Any]] ?? [] }
+        var h = USHealth()
+        h.failedRuns = arr("failedRuns").map { Failed(runId: Int64(num($0["runId"])), pr: $0["pr"] as? String ?? "", error: $0["error"] as? String, at: num($0["at"])) }
+        h.stuckRuns = arr("stuckRuns").map { Stuck(runId: Int64(num($0["runId"])), pr: $0["pr"] as? String ?? "", startedAt: num($0["startedAt"])) }
+        h.perSkill = arr("perSkill").map { Skill(skill: $0["skill"] as? String ?? "", posted: Int(num($0["posted"])), edited: Int(num($0["edited"])), dropped: Int(num($0["dropped"])), editDropRate: num($0["editDropRate"])) }
+        if let t = o["lastTick"] as? [String: Any] { h.lastTick = Tick(at: num(t["at"]), outcome: t["outcome"] as? String ?? "", error: t["error"] as? String) }
+        return h
+    }
+}
+
 enum USLoadResult {
     case missing, failed(String), ok(USSnapshot)
 }
@@ -72,6 +95,22 @@ enum USReviewLogic {
             .sorted { ($0.stoppedAt ?? 0) > ($1.stoppedAt ?? 0) }
         return (active, stopped)
     }
+
+    static let terminalNotified: Set<String> = ["ok", "failed"]
+
+    /// Runs that turned `ok`/`failed` between two snapshots' runs. A run absent from `old` counts as not finished yet.
+    static func newlyFinished(_ old: [RunRow], _ new: [RunRow]) -> [RunRow] {
+        let before = Dictionary(old.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
+        return new.filter { terminalNotified.contains($0.status) && before[$0.id] != $0.status }.sorted { $0.id < $1.id }
+    }
+
+    /// Drafts awaiting a decision across all US (sidebar badge).
+    static func openDraftCount(_ s: USSnapshot) -> Int {
+        s.draftsByPR.values.reduce(0) { $0 + $1.filter { $0.status == "open" }.count }
+    }
+
+    /// `<repo>#<n>` with the org prefix dropped, as the engine prints it.
+    static func prLabel(_ pr: PRRow) -> String { "\(pr.repo.split(separator: "/").last.map(String.init) ?? pr.repo)#\(pr.number)" }
 
     /// `runs` are the PR's runs (any order); `drafts` the PR's drafts. Only open drafts need a decision.
     static func prBadge(_ pr: PRRow, runs: [RunRow], drafts: [DraftRow]) -> PRBadge {
@@ -100,6 +139,12 @@ final class USReviewStore: ObservableObject {
     @Published var snapshot = USSnapshot()
     @Published var engineInstalled = false
     @Published var lastError: String?
+    @Published var health: USHealth?
+
+    private var knownRuns: [RunRow]?   // nil until the first successful load, so the initial load never notifies
+    private let notify: (String, String, [String: String]) -> Void
+    private var healthBusy = false
+    private let refreshesHealth: Bool
 
     static let emptyMessage = "Engine not installed — run `us-review/bin/install.sh`"
     nonisolated static var defaultPath: String { Store.dir.appendingPathComponent("us-review.sqlite").path }
@@ -109,8 +154,12 @@ final class USReviewStore: ObservableObject {
     private var pending: DispatchWorkItem?
     private var dirWatcher: DispatchSourceFileSystemObject?
 
-    init(path: String = USReviewStore.defaultPath) {
+    init(path: String = USReviewStore.defaultPath, refreshesHealth: Bool = true, notify: @escaping (String, String, [String: String]) -> Void = { title, body, extra in
+        Notifier.post(title, body, tab: .usReview, profile: nil, extra: extra)
+    }) {
         self.path = path
+        self.notify = notify
+        self.refreshesHealth = refreshesHealth
         arm()
         reload()
     }
@@ -120,9 +169,36 @@ final class USReviewStore: ObservableObject {
     func reload() {
         arm()
         switch Self.read(path: path) {
-        case .ok(let s): snapshot = s; engineInstalled = true; lastError = nil
+        case .ok(let s):
+            let all = s.runsByPR.values.flatMap { $0 }
+            if let old = knownRuns { USReviewLogic.newlyFinished(old, all).forEach { announce($0, in: s) } }
+            knownRuns = all
+            snapshot = s; engineInstalled = true; lastError = nil
+            refreshHealth()
         case .missing: snapshot = USSnapshot(); engineInstalled = false; lastError = nil
         case .failed(let m): engineInstalled = true; lastError = m   // db file exists but is unreadable, so it is installed; keep the previous snapshot; a transient lock/read error must not look like "not installed"
+        }
+    }
+
+    private func announce(_ run: RunRow, in s: USSnapshot) {
+        guard let pr = s.prsByUS[run.usKey]?.first(where: { $0.id == run.prId }) else { return }
+        let label = USReviewLogic.prLabel(pr)
+        let info = ["us": run.usKey, "pr": label]
+        if run.status == "failed" {
+            notify("Review failed", "\(run.usKey) · \(label)", info)
+        } else {
+            let k = s.draftsByPR[run.prId]?.filter { $0.runId == run.id }.count ?? 0
+            notify("\(run.usKey) · \(label)", "\(k) drafts", info)
+        }
+    }
+
+    func refreshHealth() {
+        guard refreshesHealth, !healthBusy else { return }
+        healthBusy = true
+        Task { @MainActor in
+            let r = await USReviewCLI.run(["health", "--json"])
+            healthBusy = false
+            if r.ok, let h = USHealth.parse(r.stdout) { health = h }
         }
     }
 

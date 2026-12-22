@@ -62,6 +62,12 @@ final class AppState: ObservableObject {
     @Published var openNote: String?
     @Published var openNoteQuery: String?
     @Published var openTodo: Int64?
+    @Published var openUSReview: USReviewTarget?
+}
+
+struct USReviewTarget: Equatable {
+    var us: String?
+    var pr: String
 }
 
 func statusColor(_ s: RunState) -> Color {
@@ -78,9 +84,16 @@ struct RootView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var cm: ConnectionManager
     @EnvironmentObject var todos: TodoStore
+    @EnvironmentObject var usReview: USReviewStore
     @ObservedObject private var shortcuts = ShortcutStore.shared
 
-    private func badge(_ t: Tab) -> Int { t == .todos ? todoAttentionCount(todos.items) : 0 }
+    private func badge(_ t: Tab) -> Int {
+        switch t {
+        case .todos: return todoAttentionCount(todos.items)
+        case .usReview: return USReviewLogic.openDraftCount(usReview.snapshot)
+        default: return 0
+        }
+    }
 
     private var dotColor: Color? {
         let o = cm.overall
@@ -140,6 +153,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .devhubOpenTarget)) { n in
             let info = n.userInfo as? [String: String] ?? [:]
             if let t = info["tab"], let tab = Tab(rawValue: t) { app.tab = tab }
+            if let pr = info["pr"] { app.openUSReview = USReviewTarget(us: info["us"], pr: pr) }
             if let p = info["profile"], let id = UUID(uuidString: p) { app.selectedProfile = id }
         }
         .frame(minWidth: 980, minHeight: 620)

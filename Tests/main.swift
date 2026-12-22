@@ -378,14 +378,40 @@ func usReviewStore() {
     sqlite3_exec(broken, "CREATE TABLE us (key TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, jira_status TEXT NOT NULL DEFAULT '', added_at REAL NOT NULL, stopped_at REAL, reopened_at REAL, dismissed_at REAL);", nil, nil, nil); sqlite3_close(broken)
     if case .failed = USReviewStore.read(path: bpath) { check(true, "usreview: missing table is a failure, not a partial snapshot") } else { check(false, "usreview: missing table is a failure, not a partial snapshot") }
     MainActor.assumeIsolated {
-        let store = USReviewStore(path: path)
+        let store = USReviewStore(path: path, refreshesHealth: false)
         check(store.engineInstalled && store.lastError == nil && store.snapshot.us.count == 1, "usreview: store loads snapshot")
-        let flaky = USReviewStore(path: bpath)
+        let flaky = USReviewStore(path: bpath, refreshesHealth: false)
         check(flaky.engineInstalled && flaky.lastError != nil, "usreview: unreadable db counts as installed and surfaces error")
         flaky.snapshot = store.snapshot
         flaky.reload()
         check(flaky.engineInstalled && flaky.snapshot.us.count == 1 && flaky.lastError != nil, "usreview: read error keeps previous snapshot")
+        var posted: [(String, String, [String: String])] = []
+        let watched = USReviewStore(path: path, refreshesHealth: false, notify: { posted.append(($0, $1, $2)) })
+        check(posted.isEmpty, "usreview notify: first load never notifies, even with finished runs")
+        var w: OpaquePointer?
+        sqlite3_open(path, &w)
+        sqlite3_exec(w, "UPDATE runs SET status='ok' WHERE id=2; INSERT INTO drafts (run_id,us_key,pr_id,kind,severity,body,skill,head_sha,status,created_at) VALUES (2,'OMP-1',1,'comment','minor','b','s','abc','open',4),(2,'OMP-1',1,'comment','minor','c','s','abc','open',4);", nil, nil, nil)
+        watched.reload()
+        check(posted.count == 1 && posted[0].0 == "OMP-1 · r#7" && posted[0].1 == "2 drafts" && posted[0].2["pr"] == "r#7" && posted[0].2["us"] == "OMP-1", "usreview notify: run turning ok posts '<US> · <repo>#<n>' with its draft count and pr target")
+        watched.reload()
+        check(posted.count == 1, "usreview notify: an unchanged reload does not repeat")
+        sqlite3_exec(w, "UPDATE runs SET status='failed' WHERE id=2;", nil, nil, nil); sqlite3_close(w)
+        watched.reload()
+        check(posted.count == 2 && posted[1].0 == "Review failed" && posted[1].1 == "OMP-1 · r#7", "usreview notify: run turning failed posts 'Review failed'")
+        check(USReviewLogic.openDraftCount(watched.snapshot) == 2, "usreview badge: counts open drafts across all US, not stale ones")
     }
+}
+func usReviewHealth() {
+    let run = { (id: Int64, st: String) in RunRow(id: id, usKey: "A", prId: 1, trigger: "pr", mode: "first", headSha: "s", status: st, attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil) }
+    check(USReviewLogic.newlyFinished([run(1, "running")], [run(1, "ok")]).map(\.id) == [1], "usreview newlyFinished: running -> ok")
+    check(USReviewLogic.newlyFinished([run(1, "queued")], [run(1, "failed")]).map(\.id) == [1], "usreview newlyFinished: queued -> failed")
+    check(USReviewLogic.newlyFinished([run(1, "ok")], [run(1, "ok")]).isEmpty, "usreview newlyFinished: already ok is not new")
+    check(USReviewLogic.newlyFinished([run(1, "running")], [run(1, "stopped")]).isEmpty, "usreview newlyFinished: stopped is not announced")
+    check(USReviewLogic.newlyFinished([run(1, "ok")], [run(2, "ok"), run(1, "ok")]).map(\.id) == [2], "usreview newlyFinished: run first seen already finished")
+    let json = #"{"failedRuns":[{"runId":4,"pr":"fe#9","error":"boom","at":10}],"stuckRuns":[{"runId":5,"pr":"be#2","startedAt":3}],"perSkill":[{"skill":"sec","posted":2,"edited":1,"dropped":1,"editDropRate":0.5}],"lastTick":{"at":7,"outcome":"ok","error":null}}"#
+    let h = USHealth.parse(json)
+    check(h?.warnings == 2 && h?.failedRuns.first?.pr == "fe#9" && h?.stuckRuns.first?.runId == 5 && h?.perSkill.first?.editDropRate == 0.5 && h?.lastTick?.outcome == "ok" && h?.lastTick?.error == nil, "usreview health: parses engine JSON")
+    check(USHealth.parse("not json") == nil && USHealth.parse(#"{"failedRuns":[],"stuckRuns":[],"perSkill":[],"lastTick":null}"#)?.warnings == 0, "usreview health: garbage is nil, empty is healthy")
 }
 func usReviewView() {
     check(Combo(key: "↓", mods: 0).keyEquivalent.character == KeyEquivalent.downArrow.character, "usreview view: ↓ combo maps to downArrow")
@@ -466,6 +492,6 @@ func usReviewCLI() {
     check(r3.code == 127, "uscli run: missing executable is 127")
     try? FileManager.default.removeItem(atPath: dir)
 }
-usReviewView(); usReviewStore(); usReviewShortcuts(); usReviewCLI(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
+usReviewView(); usReviewHealth(); usReviewStore(); usReviewShortcuts(); usReviewCLI(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

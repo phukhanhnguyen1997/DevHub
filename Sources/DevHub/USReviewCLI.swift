@@ -24,6 +24,7 @@ enum USReviewCLIAction: Equatable {
 struct USCLIResult: Equatable {
     var code: Int32
     var stderr: String
+    var stdout = ""
     var ok: Bool { code == 0 }
 }
 
@@ -90,12 +91,18 @@ enum USReviewCLI {
         p.executableURL = URL(fileURLWithPath: executable)
         p.arguments = args
         p.environment = UserEnv.env
-        let err = Pipe()
+        let err = Pipe(), out = Pipe()
         p.standardError = err
-        p.standardOutput = FileHandle.nullDevice
+        p.standardOutput = out
         do { try p.run() } catch { return USCLIResult(code: 126, stderr: error.localizedDescription) }
+        // Drain stdout on its own thread so neither pipe can fill and stall the child.
+        var outData = Data()
+        let drained = DispatchGroup()
+        drained.enter()
+        DispatchQueue.global().async { outData = out.fileHandleForReading.readDataToEndOfFile(); drained.leave() }
         let data = err.fileHandleForReading.readDataToEndOfFile()
+        drained.wait()
         p.waitUntilExit()
-        return USCLIResult(code: p.terminationStatus, stderr: String(decoding: data, as: UTF8.self))
+        return USCLIResult(code: p.terminationStatus, stderr: String(decoding: data, as: UTF8.self), stdout: String(decoding: outData, as: UTF8.self))
     }
 }
