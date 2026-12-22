@@ -28,8 +28,8 @@ All tab and tool shortcuts are customizable in **Settings (⌘,)**: click a shor
 Defaults:
 - `⌘1`…`⌘9` jump to tab (Connections, Notes, Todos, Clipboard, DB Query, Ports, Vault, Tools, Skills); see the **Go** menu
 - `⌃⌘1`…`⌃⌘9` open tool (JSON Format, JSON minify, Base64, URL, JWT, Hash, UUID, Password, Unix Timestamp)
-- - US Review tab (only while it is focused): `↑`/`↓` previous/next draft, `P` Post, `G` Pending, `C` Chat in Warp, `E` Edit, `D` Drop; single keys, rebindable in Settings
-`⌘K` command palette (notes, actions, generators, epoch → GMT+7)
+- `⌘K` command palette (notes, actions, generators, epoch → GMT+7)
+- US Review tab (only while it is focused): `↑`/`↓` previous/next draft, `P` Post, `G` Pending, `C` Chat in Warp, `E` Edit, `D` Drop; single keys, rebindable in Settings
 - `⌃⌥K` global hotkey: summon app and open palette
 
 ## Repository
