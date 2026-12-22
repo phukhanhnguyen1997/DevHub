@@ -1,6 +1,7 @@
 import SQLite3
 import Foundation
 import AppKit
+import SwiftUI
 
 var failures = 0
 func check(_ ok: Bool, _ name: String) {
@@ -353,6 +354,13 @@ func usReviewStore() {
     check(snap?.us.first?.key == "OMP-1" && p?.number == 7 && p?.chatSession == "warp" && p?.missedAt == 9, "usreview: load joins prs via pr_us")
     check(snap?.runsByPR[1]?.first?.status == "running" && snap?.draftsByPR[1]?.first?.line == 4 && snap?.draftsByPR[1]?.first?.status == "stale", "usreview: load runs newest first and drafts by PR")
     check(snap?.proposalsByUS["OMP-1"]?.count == 1 && snap?.pollingOn == true && snap?.lastTick?.outcome == "error", "usreview: load open proposals, polling, last tick")
+    let wpath = NSTemporaryDirectory() + "usr-wal-\(UUID().uuidString).sqlite"
+    defer { for x in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: wpath + x) } }
+    try? FileManager.default.copyItem(atPath: path, toPath: wpath)
+    var wal: OpaquePointer?
+    sqlite3_open(wpath, &wal); sqlite3_exec(wal, "PRAGMA journal_mode=WAL;", nil, nil, nil); sqlite3_close(wal)
+    let idle = !FileManager.default.fileExists(atPath: wpath + "-shm") ? USReviewStore.load(path: wpath) : nil
+    check(idle?.us.first?.key == "OMP-1", "usreview: WAL db with no -shm (engine idle) still loads read-only")
     var broken: OpaquePointer?
     let bpath = NSTemporaryDirectory() + "usr-broken-\(UUID().uuidString).sqlite"
     defer { try? FileManager.default.removeItem(atPath: bpath) }
@@ -368,6 +376,28 @@ func usReviewStore() {
         flaky.reload()
         check(flaky.engineInstalled && flaky.snapshot.us.count == 1 && flaky.lastError != nil, "usreview: read error keeps previous snapshot")
     }
+}
+func usReviewView() {
+    check(Combo(key: "↓", mods: 0).keyEquivalent.character == KeyEquivalent.downArrow.character, "usreview view: ↓ combo maps to downArrow")
+    check(Combo(key: "↑", mods: 0).keyEquivalent.character == KeyEquivalent.upArrow.character && Combo(key: "p", mods: 0).keyEquivalent.character == "p", "usreview view: ↑ maps to upArrow, letters unchanged")
+    check(USReviewNav.eventKey(keyCode: 125, chars: "\u{F701}") == "↓" && USReviewNav.eventKey(keyCode: 126, chars: nil) == "↑" && USReviewNav.eventKey(keyCode: 35, chars: "P") == "p", "usreview view: event key normalises arrows and case")
+    let map = ShortcutStore.defaults()
+    check(USReviewNav.actionId(key: "p", mods: [], map: map) == "usreview.post" && USReviewNav.actionId(key: "↓", mods: [.numericPad, .function], map: map) == "usreview.next", "usreview view: bare key resolves its usreview action")
+    check(USReviewNav.actionId(key: "p", mods: .command, map: map) == nil && USReviewNav.actionId(key: "1", mods: .command, map: map) == nil, "usreview view: modified or non-usreview combos are not routed")
+    var custom = map; custom["usreview.post"] = Combo(key: "o", mods: 0)
+    check(USReviewNav.actionId(key: "o", mods: [], map: custom) == "usreview.post" && USReviewNav.actionId(key: "p", mods: [], map: custom) == nil, "usreview view: rebinding is honoured")
+    check(USReviewNav.shouldRoute(tabSelected: true, textEditing: false, modalOpen: false), "usreview view: routes on the tab with no text focus")
+    check(!USReviewNav.shouldRoute(tabSelected: false, textEditing: false, modalOpen: false) && !USReviewNav.shouldRoute(tabSelected: true, textEditing: true, modalOpen: false) && !USReviewNav.shouldRoute(tabSelected: true, textEditing: false, modalOpen: true), "usreview view: no routing off-tab, while typing or with a sheet")
+    check(USReviewNav.step([1, 2, 3], from: nil, by: 1) == 1 && USReviewNav.step([1, 2, 3], from: nil, by: -1) == 3, "usreview view: first key picks an end")
+    check(USReviewNav.step([1, 2, 3], from: 2, by: 1) == 3 && USReviewNav.step([1, 2, 3], from: 3, by: 1) == 3 && USReviewNav.step([1, 2, 3], from: 1, by: -1) == 1, "usreview view: step moves and clamps")
+    check(USReviewNav.step([1, 2], from: 9, by: 1) == 1 && USReviewNav.step([], from: 1, by: 1) == nil, "usreview view: vanished selection restarts, empty list clears")
+    check(!USReviewNav.canDrop("") && !USReviewNav.canDrop("  \n\t") && USReviewNav.canDrop(" dup "), "usreview view: drop needs a non-blank reason")
+    let pr = { (id: Int64, sha: String, reviewed: String?, link: String, chat: String?, missed: Double?) in PRRow(id: id, repo: "o/r", number: Int(id), title: "", url: "u\(id)", headRef: "", headSha: sha, isDraft: false, state: "OPEN", lastPushAt: 0, reviewedSha: reviewed, chatSession: chat, link: link, missedAt: missed) }
+    let running = RunRow(id: 1, usKey: "A", prId: 5, trigger: "pr", mode: "first", headSha: "s", status: "running", attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil)
+    let prs = [pr(1, "s", nil, "key", nil, nil), pr(2, "n", "s", "manual", nil, nil), pr(3, "s", "s", "key", nil, nil), pr(4, "s", nil, "related", nil, nil), pr(5, "s", nil, "key", nil, nil), pr(6, "s", nil, "key", "warp", nil), pr(7, "s", nil, "key", nil, 9)]
+    check(USReviewNav.reviewAllTargets(prs, runsByPR: [5: [running]]).map(\.id) == [1, 2], "usreview view: review all new = not reviewed or new push, skipping related/running/locked/missed")
+    let d = { (id: Int64, st: String) in DraftRow(id: id, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
+    check(USReviewNav.visibleDrafts([d(1, "open"), d(2, "posted"), d(3, "stale"), d(4, "dropped"), d(5, "pending")]).map(\.id) == [1, 3], "usreview view: only open and stale drafts are listed")
 }
 func usReviewCLI() {
     let cases: [(USReviewCLIAction, [String])] = [
@@ -418,6 +448,6 @@ func usReviewCLI() {
     check(r3.code == 127, "uscli run: missing executable is 127")
     try? FileManager.default.removeItem(atPath: dir)
 }
-usReviewStore(); usReviewShortcuts(); usReviewCLI(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
+usReviewView(); usReviewStore(); usReviewShortcuts(); usReviewCLI(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

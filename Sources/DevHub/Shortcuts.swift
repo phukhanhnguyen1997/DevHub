@@ -24,6 +24,14 @@ struct Combo: Codable, Equatable {
         if flags.contains(.command) { s += "⌘" }
         return s + key.uppercased()
     }
+    // Arrow combos are stored as "↓"/"↑"; SwiftUI needs the special arrow key equivalents for them.
+    var keyEquivalent: KeyEquivalent {
+        switch key {
+        case "↓": return .downArrow
+        case "↑": return .upArrow
+        default: return KeyEquivalent(key.first ?? " ")
+        }
+    }
     static func cmd(_ k: String, _ extra: NSEvent.ModifierFlags = []) -> Combo {
         Combo(key: k, mods: Int(NSEvent.ModifierFlags.command.union(extra).rawValue))
     }
@@ -31,7 +39,7 @@ struct Combo: Codable, Equatable {
 
 extension View {
     @ViewBuilder func shortcut(_ c: Combo?) -> some View {
-        if let c, let ch = c.key.first { keyboardShortcut(KeyEquivalent(ch), modifiers: c.eventMods) } else { self }
+        if let c, !c.key.isEmpty { keyboardShortcut(c.keyEquivalent, modifiers: c.eventMods) } else { self }
     }
 }
 
@@ -149,8 +157,16 @@ struct SettingsView: View {
     @ObservedObject var store = ShortcutStore.shared
     @State private var notice = ""
 
+    static let usReviewActions: [(id: String, name: String, icon: String)] = [
+        ("usreview.next", "Next draft", "arrow.down"), ("usreview.prev", "Previous draft", "arrow.up"),
+        ("usreview.post", "Post", "paperplane"), ("usreview.pending", "Pending", "tray.and.arrow.down"),
+        ("usreview.chat", "Chat in Warp", "bubble.left.and.bubble.right"), ("usreview.edit", "Edit", "pencil"),
+        ("usreview.drop", "Drop", "trash"),
+    ]
+
     func label(_ id: String) -> String {
-        id.replacingOccurrences(of: "tab.", with: "Tab: ").replacingOccurrences(of: "tool.", with: "Tool: ")
+        if let a = Self.usReviewActions.first(where: { $0.id == id }) { return "US Review: \(a.name)" }
+        return id.replacingOccurrences(of: "tab.", with: "Tab: ").replacingOccurrences(of: "tool.", with: "Tool: ")
     }
 
     var body: some View {
@@ -161,6 +177,9 @@ struct SettingsView: View {
             Section("Tools") {
                 ForEach(ToolKind.allCases) { k in row("tool.\(k.rawValue)", k.rawValue, "wrench.and.screwdriver") }
             }
+            Section("US Review (single keys work only while the US Review tab is focused and no text field is editing)") {
+                ForEach(Self.usReviewActions, id: \.id) { a in row(a.id, a.name, a.icon) }
+            }
             Section {
                 HStack {
                     Button("Number tabs by sidebar order") { store.numberTabs(app.tabs); notice = "⌘1…⌘\(min(9, app.tabs.count)) now follow the sidebar order." }
@@ -168,7 +187,7 @@ struct SettingsView: View {
                     Button("Reset sidebar order") { app.tabs = Tab.defaultOrder; notice = "Sidebar order reset." }
                 }
                 if !notice.isEmpty { Text(notice).font(.caption).foregroundStyle(.secondary) }
-                Text("Click a shortcut, then press the new keys (needs ⌘, ⌃ or ⌥). Esc cancels, Delete clears. A clashing shortcut is taken from the other action.")
+                Text("Click a shortcut, then press the new keys (needs ⌘, ⌃ or ⌥, except US Review keys, which may be a single key). Esc cancels, Delete clears. A clashing shortcut is taken from the other action.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
