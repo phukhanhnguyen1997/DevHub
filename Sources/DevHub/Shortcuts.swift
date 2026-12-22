@@ -42,14 +42,20 @@ final class ShortcutStore: ObservableObject {
     private let defaultsKey = "shortcutMap.v1"
     @Published private(set) var map: [String: Combo]
 
+    private let knownKey = "shortcutKnownIds.v1"
+
     init() {
-        map = Self.load(UserDefaults.standard.data(forKey: defaultsKey))
+        let known = UserDefaults.standard.stringArray(forKey: knownKey).map(Set.init)
+        map = Self.load(UserDefaults.standard.data(forKey: defaultsKey), known: known)
+        UserDefaults.standard.set(Array(Self.defaults().keys), forKey: knownKey)
     }
 
-    // Saved bindings win; ids added since the map was saved get their default.
-    nonisolated static func load(_ data: Data?) -> [String: Combo] {
+    // Saved bindings win. Only ids never seen before get their default, so a cleared or bumped
+    // binding stays empty. Without a known-ids record, everything but usreview.* counts as seen.
+    nonisolated static func load(_ data: Data?, known: Set<String>? = nil) -> [String: Combo] {
         guard let data, var m = try? JSONDecoder().decode([String: Combo].self, from: data) else { return defaults() }
-        for (id, c) in defaults() where m[id] == nil && !m.values.contains(c) { m[id] = c }
+        let seen = known ?? Set(defaults().keys.filter { !$0.hasPrefix("usreview.") })
+        for (id, c) in defaults() where !seen.contains(id) && m[id] == nil && !m.values.contains(c) { m[id] = c }
         return m
     }
 

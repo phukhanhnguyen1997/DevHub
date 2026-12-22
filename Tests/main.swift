@@ -299,6 +299,11 @@ func usReviewShortcuts() {
     check(ShortcutStore.load(enc(saved))["usreview.post"]?.key == "p", "shortcuts: load merges missing default ids")
     saved["usreview.edit"] = .cmd("k")
     check(ShortcutStore.load(enc(saved))["usreview.edit"] == .cmd("k"), "shortcuts: load keeps saved user bindings")
+    let allIds = Set(ShortcutStore.defaults().keys)
+    var cleared = ShortcutStore.defaults(); cleared["tab.notes"] = nil
+    check(ShortcutStore.load(enc(cleared), known: allIds)["tab.notes"] == nil, "shortcuts: cleared binding stays cleared on load")
+    var taken = ShortcutStore.defaults(); taken["usreview.post"] = nil; taken["tab.notes"] = Combo(key: "p", mods: 0)
+    check(ShortcutStore.load(enc(taken), known: allIds.subtracting(["usreview.post"]))["usreview.post"] == nil, "shortcuts: new default skipped when its combo is taken")
     check(ShortcutStore.defaults()["tab.\(Tab.usReview.rawValue)"] == nil && Tab.defaultOrder.count == 10, "shortcuts: 10th tab has no default combo")
     check(ShortcutRecorder.allowsBare("usreview.post") && !ShortcutRecorder.allowsBare("tab.notes"), "shortcuts: bare keys only for usreview ids")
 }
