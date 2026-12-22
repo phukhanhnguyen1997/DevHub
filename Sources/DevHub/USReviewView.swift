@@ -31,6 +31,11 @@ enum USReviewNav {
 
     static func canDrop(_ reason: String) -> Bool { !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    /// Save (edit) / Drop of an already-open area: needs text, and the action must still be allowed (not chat-locked, not stale for edit).
+    static func canSubmit(_ a: DraftAction, _ d: DraftRow, locked: Bool, text: String) -> Bool {
+        canDrop(text) && USReviewLogic.draftActions(d, locked: locked).contains(a)
+    }
+
     /// Drafts still waiting for a decision; posted/pending/dropped ones leave the list.
     static func visibleDrafts(_ drafts: [DraftRow]) -> [DraftRow] { drafts.filter { $0.status == "open" || $0.status == "stale" } }
 
@@ -141,6 +146,8 @@ struct USReviewView: View {
     @State private var editing: [Int64: String] = [:]
     @State private var dropping: [Int64: String] = [:]
     @State private var showMore: Set<Int64> = []
+    @State private var fullHeight: [Int64: CGFloat] = [:]
+    @State private var clampedHeight: [Int64: CGFloat] = [:]
     @State private var syncedAt: [String: Date] = [:]
     @State private var monitor: Any?
     @FocusState private var focus: Field?
@@ -642,10 +649,10 @@ struct USReviewView: View {
                     .background(UST.orangeBg, in: RoundedRectangle(cornerRadius: 6))
             }
             if editing[d.id] != nil {
-                editArea(d)
+                editArea(d, pr: pr)
             } else {
                 draftBody(d)
-                if dropping[d.id] != nil { dropArea(d) } else { actionRow(d, pr: pr) }
+                if dropping[d.id] != nil { dropArea(d, pr: pr) } else { actionRow(d, pr: pr) }
             }
             errorLine("draft-\(d.id)")
         }
@@ -660,9 +667,18 @@ struct USReviewView: View {
 
     @ViewBuilder private func draftBody(_ d: DraftRow) -> some View {
         let more = showMore.contains(d.id)
-        Text(d.body).font(.system(size: 12.5)).foregroundStyle(UST.body).lineSpacing(2)
+        let styled = { Text(d.body).font(.system(size: 12.5)).lineSpacing(2) }
+        styled().foregroundStyle(UST.body)
             .lineLimit(more ? nil : 3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-        if d.body.split(separator: "\n", omittingEmptySubsequences: false).count > 3 || d.body.count > 220 {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { h in clampedHeight[d.id] = h }
+            // Same text, unclamped and invisible, at the same width: taller means the 3-line clamp cut something.
+            .background(alignment: .topLeading) {
+                styled().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).hidden()
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { h in fullHeight[d.id] = h }
+                    .accessibilityHidden(true)
+            }
+        if more || (fullHeight[d.id] ?? 0) > (clampedHeight[d.id] ?? 0) + 1 {
             Button(more ? "Show less" : "Show more") { if more { showMore.remove(d.id) } else { showMore.insert(d.id) } }
                 .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(UST.accent)
                 .accessibilityValue(more ? "expanded" : "collapsed")
@@ -695,9 +711,10 @@ struct USReviewView: View {
         }
     }
 
-    private func editArea(_ d: DraftRow) -> some View {
+    private func editArea(_ d: DraftRow, pr: PRRow) -> some View {
         let text = Binding(get: { editing[d.id] ?? "" }, set: { editing[d.id] = $0 })
         let busyD = busy.contains("draft-\(d.id)")
+        let ok = USReviewNav.canSubmit(.edit, d, locked: pr.chatSession != nil, text: editing[d.id] ?? "")
         return VStack(alignment: .leading, spacing: 6) {
             TextEditor(text: text).font(.system(size: 12.5)).scrollContentBackground(.hidden)
                 .frame(minHeight: 90).padding(4)
@@ -706,28 +723,44 @@ struct USReviewView: View {
                 .focused($focus, equals: .edit(d.id))
                 .accessibilityLabel("Draft body")
             HStack(spacing: 6) {
-                Button("Save") { saveEdit(d) }.buttonStyle(USButtonStyle(kind: .primary))
-                    .disabled(busyD || (editing[d.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Save") { saveEdit(d, pr: pr) }.buttonStyle(USButtonStyle(kind: .primary))
+                    .disabled(busyD || !ok).help(blockedHint(d, pr: pr) ?? "Save")
                 Button("Cancel") { editing[d.id] = nil }.buttonStyle(USButtonStyle()).disabled(busyD)
                 if busyD { ProgressView().controlSize(.mini) }
             }
         }
     }
 
-    private func dropArea(_ d: DraftRow) -> some View {
+    private func dropArea(_ d: DraftRow, pr: PRRow) -> some View {
         let reason = Binding(get: { dropping[d.id] ?? "" }, set: { dropping[d.id] = $0 })
-        let ok = USReviewNav.canDrop(dropping[d.id] ?? "") && !busy.contains("draft-\(d.id)")
+        let ok = USReviewNav.canSubmit(.drop, d, locked: pr.chatSession != nil, text: dropping[d.id] ?? "") && !busy.contains("draft-\(d.id)")
         return HStack(spacing: 6) {
             Text("Reason").font(.system(size: 12, weight: .medium)).foregroundStyle(UST.ink2)
             TextField("Reason (required)", text: reason).textFieldStyle(.plain).font(.system(size: 12))
                 .padding(.horizontal, 8).padding(.vertical, 5)
                 .background(UST.field, in: RoundedRectangle(cornerRadius: 7))
                 .focused($focus, equals: .drop(d.id))
-                .onSubmit { if ok { drop(d) } }
+                .onSubmit { if ok { drop(d, pr: pr) } }
                 .accessibilityLabel("Drop reason, required")
-            Button("Drop") { drop(d) }.buttonStyle(USButtonStyle(kind: .destructive)).disabled(!ok)
+            Button("Drop") { drop(d, pr: pr) }.buttonStyle(USButtonStyle(kind: .destructive)).disabled(!ok)
+                .help(pr.chatSession != nil ? "Locked while chatting in Warp" : "Drop")
             Button("Cancel") { dropping[d.id] = nil }.buttonStyle(USButtonStyle()).disabled(busy.contains("draft-\(d.id)"))
         }
+    }
+
+    /// Why an open Edit can't be saved right now (chat lock / went stale), if blocked.
+    private func blockedHint(_ d: DraftRow, pr: PRRow) -> String? {
+        pr.chatSession != nil ? "Locked while chatting in Warp" : d.status == "stale" ? "Stale: recheck first" : nil
+    }
+
+    /// Latest store copy, so a click handler never acts on a row captured before the lock/stale change.
+    private func current(_ d: DraftRow) -> DraftRow {
+        store.snapshot.draftsByPR[d.prId]?.first { $0.id == d.id } ?? d
+    }
+
+    private func currentLock(_ pr: PRRow) -> Bool {
+        let fresh = store.snapshot.prsByUS.values.lazy.flatMap { $0 }.first { $0.id == pr.id }
+        return (fresh ?? pr).chatSession != nil
     }
 
     private func errorLine(_ key: String) -> some View {
@@ -782,15 +815,16 @@ struct USReviewView: View {
         }
     }
 
-    private func drop(_ d: DraftRow) {
+    private func drop(_ d: DraftRow, pr: PRRow) {
         let reason = (dropping[d.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard USReviewNav.canDrop(reason) else { return }
+        guard USReviewNav.canSubmit(.drop, current(d), locked: currentLock(pr), text: reason) else { return }
         perform("draft-\(d.id)", [.drop(id: d.id, reason: reason)]) { dropping[d.id] = nil }
     }
 
-    private func saveEdit(_ d: DraftRow) {
+    private func saveEdit(_ d: DraftRow, pr: PRRow) {
         let key = "draft-\(d.id)"
-        guard let body = editing[d.id], !busy.contains(key) else { return }
+        guard let body = editing[d.id], !busy.contains(key),
+              USReviewNav.canSubmit(.edit, current(d), locked: currentLock(pr), text: body) else { return }
         busy.insert(key)
         errors[key] = nil
         Task { @MainActor in

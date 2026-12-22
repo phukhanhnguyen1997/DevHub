@@ -183,13 +183,21 @@ final class USReviewStore: ObservableObject {
         guard FileManager.default.fileExists(atPath: path) else { return .missing }
         let first = readOnce(path, flags: SQLITE_OPEN_READONLY)
         // The engine's db is WAL. While it is idle there is no -wal/-shm, and a read-only connection cannot create -shm,
-        // so the open fails. With no -wal file every page is in the main file, so it is safe to read it as immutable.
-        if case .failed = first, !FileManager.default.fileExists(atPath: path + "-wal") {
+        // so the open fails. With no (or an empty) -wal every page is in the main file, so it is safe to read it as immutable.
+        // immutable ignores the -wal, so it is never used while the engine has uncheckpointed writes there.
+        if case .failed = first, walIsEmpty(path) {
             let uri = "file:" + (path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path) + "?immutable=1"
             let retry = readOnce(uri, flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_URI)
-            if case .ok = retry { return retry }
+            // immutable takes no locks: if the engine started writing during the read, the snapshot may be torn.
+            if case .ok = retry, walIsEmpty(path) { return retry }
+            if !walIsEmpty(path) { return readOnce(path, flags: SQLITE_OPEN_READONLY) }
         }
         return first
+    }
+
+    nonisolated private static func walIsEmpty(_ path: String) -> Bool {
+        let size = (try? FileManager.default.attributesOfItem(atPath: path + "-wal"))?[.size] as? Int
+        return (size ?? 0) == 0
     }
 
     nonisolated private static func readOnce(_ path: String, flags: Int32) -> USLoadResult {

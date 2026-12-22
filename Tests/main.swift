@@ -361,6 +361,16 @@ func usReviewStore() {
     sqlite3_open(wpath, &wal); sqlite3_exec(wal, "PRAGMA journal_mode=WAL;", nil, nil, nil); sqlite3_close(wal)
     let idle = !FileManager.default.fileExists(atPath: wpath + "-shm") ? USReviewStore.load(path: wpath) : nil
     check(idle?.us.first?.key == "OMP-1", "usreview: WAL db with no -shm (engine idle) still loads read-only")
+    let lpath = NSTemporaryDirectory() + "usr-live-\(UUID().uuidString).sqlite"
+    defer { for x in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: lpath + x) } }
+    var writer: OpaquePointer?
+    sqlite3_open(lpath, &writer)
+    sqlite3_exec(writer, "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;", nil, nil, nil)
+    sqlite3_exec(writer, ddl, nil, nil, nil)
+    let walSize = (try? FileManager.default.attributesOfItem(atPath: lpath + "-wal")[.size] as? Int) ?? 0
+    let live = walSize > 0 ? USReviewStore.load(path: lpath) : nil
+    check(live?.us.first?.key == "OMP-1" && live?.draftsByPR[1]?.count == 1, "usreview: rows only in the -wal (engine writing) are read")
+    sqlite3_close(writer)
     var broken: OpaquePointer?
     let bpath = NSTemporaryDirectory() + "usr-broken-\(UUID().uuidString).sqlite"
     defer { try? FileManager.default.removeItem(atPath: bpath) }
@@ -392,6 +402,14 @@ func usReviewView() {
     check(USReviewNav.step([1, 2, 3], from: 2, by: 1) == 3 && USReviewNav.step([1, 2, 3], from: 3, by: 1) == 3 && USReviewNav.step([1, 2, 3], from: 1, by: -1) == 1, "usreview view: step moves and clamps")
     check(USReviewNav.step([1, 2], from: 9, by: 1) == 1 && USReviewNav.step([], from: 1, by: 1) == nil, "usreview view: vanished selection restarts, empty list clears")
     check(!USReviewNav.canDrop("") && !USReviewNav.canDrop("  \n\t") && USReviewNav.canDrop(" dup "), "usreview view: drop needs a non-blank reason")
+    let sd = { (st: String) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "b", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
+    check(USReviewNav.canSubmit(.edit, sd("open"), locked: false, text: "x") && USReviewNav.canSubmit(.drop, sd("open"), locked: false, text: "dup"),
+          "usreview view: open Edit/Drop submit on an unlocked open draft")
+    check(!USReviewNav.canSubmit(.edit, sd("open"), locked: true, text: "x") && !USReviewNav.canSubmit(.drop, sd("open"), locked: true, text: "dup"),
+          "usreview view: an already-open Edit/Drop can't submit once the PR is chat-locked")
+    check(!USReviewNav.canSubmit(.edit, sd("stale"), locked: false, text: "x") && USReviewNav.canSubmit(.drop, sd("stale"), locked: false, text: "dup"),
+          "usreview view: a draft that went stale can't save its open Edit but can still be dropped")
+    check(!USReviewNav.canSubmit(.edit, sd("open"), locked: false, text: " \n"), "usreview view: blank edit can't be saved")
     let pr = { (id: Int64, sha: String, reviewed: String?, link: String, chat: String?, missed: Double?) in PRRow(id: id, repo: "o/r", number: Int(id), title: "", url: "u\(id)", headRef: "", headSha: sha, isDraft: false, state: "OPEN", lastPushAt: 0, reviewedSha: reviewed, chatSession: chat, link: link, missedAt: missed) }
     let running = RunRow(id: 1, usKey: "A", prId: 5, trigger: "pr", mode: "first", headSha: "s", status: "running", attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil)
     let prs = [pr(1, "s", nil, "key", nil, nil), pr(2, "n", "s", "manual", nil, nil), pr(3, "s", "s", "key", nil, nil), pr(4, "s", nil, "related", nil, nil), pr(5, "s", nil, "key", nil, nil), pr(6, "s", nil, "key", "warp", nil), pr(7, "s", nil, "key", nil, 9)]
