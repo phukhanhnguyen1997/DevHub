@@ -3,6 +3,8 @@
 Newest first. Hashes refer to git commits.
 
 ## Unreleased
+- New **US Review** tab: two-pane view of followed User Stories, their PRs, review runs and drafts, read live from the engine's `us-review.sqlite` (read-only, WAL-aware, watched incl. `-wal`). Actions (Post, Pending, Edit, Drop, Chat, Recheck, Sync, Add to US, Stop, proposals, Polling) run the `us` CLI; exit 3 shows a stale banner. Health chip + sheet, sidebar badge for open drafts, notifications that deep-link to the PR, single-key shortcuts (↑ ↓ P G C E D, rebindable). Needs the engine from github.com/phukhanhnguyen1997/us-review (`bin/install.sh`). See docs/ux/us-review/.
+
 - Notes: new "Include subfolders" toggle in the + menu. When off, only .md files directly inside the notes folder are indexed (useful when the notes folder is a big folder such as ~/Documents).
 
 - Fix: app hung on launch and when picking a Notes folder. The notes scan walked the whole folder recursively on the main thread every 3 s (`~/Documents` = ~800k files, 17 s per walk). The walk now runs in the background, skips generated folders (`node_modules`, `build`, `dist`, `target`, `Pods`, `DerivedData`, `venv`, `Library`, …) and app bundles, stops at 3,000 notes / 150,000 files with a warning banner, never overlaps, and slow folders are rescanned less often.

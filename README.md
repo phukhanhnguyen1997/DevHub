@@ -13,6 +13,7 @@ Native macOS (SwiftUI) developer utility: tunnel manager, markdown notes with Cm
   devhub-todo status --todo "Release"
   ```
   `--status` is `started|done|rework|blocked|note` (`done` ticks the sub-item, `rework`/`blocked`/`started` un-tick it; `started` moves the todo to Doing). The todo DONE button stays a human decision. `--note -` reads stdin, `--author` labels the writer, `DEVHUB_TODO_DB` overrides the database path.
+- **US Review**: follow or unfollow User Stories, see their PRs and review runs live (two-pane view), and act on drafts: Post, Pending, Edit, Drop (reason required), Chat in Warp, Recheck, Sync, Add to US, Stop now, Approve/Reject proposals, plus the Polling ON/OFF switch. A health chip opens the run-health sheet (failed and stuck runs, edit/drop rate per skill). The sidebar badge counts drafts awaiting a decision; DevHub posts a notification when a review finishes or fails, and a tap opens the tab on that PR. DevHub only **reads** the engine's SQLite (`~/Library/Application Support/DevHub/us-review.sqlite`, read-only); every action runs the `us` CLI (`~/.local/bin/us`). Requires the engine from [us-review](https://github.com/phukhanhnguyen1997/us-review): install with its `bin/install.sh`. Until then the tab shows "Engine not installed".
 - **Clipboard**: SQLite-backed history (text, images, files), filter by type (Text/Image/File/Link/Email/Color), retention 1d/3d/7d/14d/1 month (pinned kept), pin, search, sensitive content masked.
 - **DB Query**: read-only psql/mysql queries, saved queries.
 - **Ports / Vault**: listening ports; Keychain-backed secrets.
@@ -28,6 +29,7 @@ Defaults:
 - `⌘1`…`⌘9` jump to tab (Connections, Notes, Todos, Clipboard, DB Query, Ports, Vault, Tools, Skills); see the **Go** menu
 - `⌃⌘1`…`⌃⌘9` open tool (JSON Format, JSON minify, Base64, URL, JWT, Hash, UUID, Password, Unix Timestamp)
 - `⌘K` command palette (notes, actions, generators, epoch → GMT+7)
+- US Review tab (only while it is focused): `↑`/`↓` previous/next draft, `P` Post, `G` Pending, `C` Chat in Warp, `E` Edit, `D` Drop; single keys, rebindable in Settings
 - `⌃⌥K` global hotkey: summon app and open palette
 
 ## Repository

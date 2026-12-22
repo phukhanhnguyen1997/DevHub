@@ -18,6 +18,7 @@ struct DevHubApp: App {
     @StateObject private var app = AppState()
     @StateObject private var clip = ClipStore()
     @StateObject private var todos = TodoStore()
+    @StateObject private var usReview = USReviewStore()
     @ObservedObject private var shortcuts = ShortcutStore.shared
 
     init() {
@@ -41,6 +42,7 @@ struct DevHubApp: App {
                 .environmentObject(app)
                 .environmentObject(clip)
                 .environmentObject(todos)
+                .environmentObject(usReview)
                 .onAppear { GlobalHotKey.register { summon() } }
         }
         .commands {

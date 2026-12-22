@@ -1,6 +1,7 @@
 import SQLite3
 import Foundation
 import AppKit
+import SwiftUI
 
 var failures = 0
 func check(_ ok: Bool, _ name: String) {
@@ -293,6 +294,222 @@ func skillWiki() {
     check(wikiStatus("create-pr", entries: [:], installed: inst) == .missing, "wiki: installed without entry = missing")
     check(SkillCatalog.frontmatter("---\nname: n\ndescription: >\n  line one\n  line two\n---\nbody", "description") == "line one line two", "wiki: folded frontmatter description")
 }
-skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
+func usReviewShortcuts() {
+    let enc = { (m: [String: Combo]) in try? JSONEncoder().encode(m) }
+    var saved = ShortcutStore.defaults(); saved["usreview.post"] = nil
+    check(ShortcutStore.load(enc(saved))["usreview.post"]?.key == "p", "shortcuts: load merges missing default ids")
+    saved["usreview.edit"] = .cmd("k")
+    check(ShortcutStore.load(enc(saved))["usreview.edit"] == .cmd("k"), "shortcuts: load keeps saved user bindings")
+    let allIds = Set(ShortcutStore.defaults().keys)
+    var cleared = ShortcutStore.defaults(); cleared["tab.notes"] = nil
+    check(ShortcutStore.load(enc(cleared), known: allIds)["tab.notes"] == nil, "shortcuts: cleared binding stays cleared on load")
+    var taken = ShortcutStore.defaults(); taken["usreview.post"] = nil; taken["tab.notes"] = Combo(key: "p", mods: 0)
+    check(ShortcutStore.load(enc(taken), known: allIds.subtracting(["usreview.post"]))["usreview.post"] == nil, "shortcuts: new default skipped when its combo is taken")
+    check(ShortcutStore.defaults()["tab.\(Tab.usReview.rawValue)"] == nil && Tab.defaultOrder.count == 10, "shortcuts: 10th tab has no default combo")
+    check(ShortcutRecorder.allowsBare("usreview.post") && !ShortcutRecorder.allowsBare("tab.notes"), "shortcuts: bare keys only for usreview ids")
+}
+func usReviewStore() {
+    let us = { (k: String, st: String, stopped: Double?, dis: Double?) in USRow(key: k, title: "", state: st, jiraStatus: "", addedAt: 1, stoppedAt: stopped, reopenedAt: nil, dismissedAt: dis) }
+    let g = USReviewLogic.groupUS([us("A", "running", nil, nil), us("B", "stopped", 10, nil), us("C", "auto-stopped", 20, nil), us("D", "stopped", 30, 31)])
+    check(g.active.map(\.key) == ["A"] && g.stopped.map(\.key) == ["D", "C", "B"], "usreview: groupUS splits, keeps dismissed in stopped, newest stop first")
+    let pr = { (sha: String, reviewed: String?, chat: String?, missed: Double?) in PRRow(id: 1, repo: "r", number: 1, title: "", url: "", headRef: "", headSha: sha, isDraft: false, state: "OPEN", lastPushAt: 0, reviewedSha: reviewed, chatSession: chat, link: "key", missedAt: missed) }
+    let run = { (st: String) in RunRow(id: 1, usKey: "A", prId: 1, trigger: "pr", mode: "first", headSha: "s", status: st, attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil) }
+    let draft = { (st: String) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "major", path: nil, line: nil, lineText: nil, body: "b", skill: "s", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
+    check(USReviewLogic.prBadge(pr("s", nil, nil, nil), runs: [run("running")], drafts: []) == .running, "usreview: badge running")
+    check(USReviewLogic.prBadge(pr("s", nil, "warp", nil), runs: [run("ok")], drafts: [draft("open")]) == .chatting, "usreview: badge chatting beats drafts")
+    check(USReviewLogic.prBadge(pr("s", "s", nil, 5), runs: [], drafts: []) == .missed, "usreview: badge missed")
+    check(USReviewLogic.prBadge(pr("s", "s", nil, nil), runs: [run("ok")], drafts: [draft("open"), draft("open"), draft("stale"), draft("posted")]) == .needsAction(2), "usreview: badge needsAction counts open only")
+    check(USReviewLogic.prBadge(pr("s", "s", nil, nil), runs: [run("ok")], drafts: [draft("posted")]) == .reviewed, "usreview: badge reviewed")
+    check(USReviewLogic.prBadge(pr("new", "s", nil, nil), runs: [run("ok")], drafts: []) == .waitingSettle, "usreview: badge waitingSettle when sha not reviewed")
+    check(USReviewLogic.draftActions(draft("stale")) == [.recheck, .drop, .chat], "usreview: stale draft offers only recheck/chat/drop")
+    check(USReviewLogic.draftActions(draft("open"), locked: true).isEmpty && USReviewLogic.draftActions(draft("stale"), locked: true).isEmpty, "usreview: chat lock disables all actions")
+    check(USReviewLogic.draftActions(draft("open")).isSuperset(of: [.post, .pending]) && USReviewLogic.draftActions(draft("posted")).isEmpty, "usreview: open draft actions, decided draft none")
+
+    var fsnap = USSnapshot()
+    fsnap.us = [us("A", "running", nil, nil), us("B", "stopped", 10, nil)]
+    fsnap.draftsByPR = [1: [draft("open"), draft("open")], 2: [DraftRow(id: 9, runId: 1, usKey: "B", prId: 2, kind: "comment", severity: "major", path: nil, line: nil, lineText: nil, body: "b", skill: "s", headSha: "s", status: "open", edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0)]]
+    check(USReviewLogic.openDraftCount(fsnap) == 2, "usreview badge: drafts of stopped US are not counted")
+    let fp = USReviewLogic.healthFingerprint(fsnap)
+    check(fp == USReviewLogic.healthFingerprint(fsnap), "usreview health: fingerprint stable for identical snapshot")
+    var changed = fsnap; changed.runsByPR[1] = [run("failed")]
+    check(fp != USReviewLogic.healthFingerprint(changed), "usreview health: fingerprint changes when a run appears")
+    check(USReviewLogic.healthStep(current: fp, lastRequested: fp, busy: false) == .skip, "usreview health: unchanged data after health's own wal churn does not refresh (loop break)")
+    check(USReviewLogic.healthStep(current: fp, lastRequested: nil, busy: false) == .refresh && USReviewLogic.healthStep(current: fp, lastRequested: "x", busy: false) == .refresh, "usreview health: first load and changed data refresh")
+    check(USReviewLogic.healthStep(current: fp, lastRequested: "x", busy: true) == .deferred && USReviewLogic.healthStep(current: fp, lastRequested: fp, busy: true) == .skip, "usreview health: change while in flight is deferred, not dropped")
+
+    let path = NSTemporaryDirectory() + "usr-\(UUID().uuidString).sqlite"
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    check(USReviewStore.load(path: path) == nil, "usreview: missing db loads nil")
+    var db: OpaquePointer?
+    sqlite3_open(path, &db)
+    let ddl = """
+    CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE us (key TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, jira_status TEXT NOT NULL DEFAULT '', added_at REAL NOT NULL, stopped_at REAL, reopened_at REAL, dismissed_at REAL);
+    CREATE TABLE prs (id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, head_ref TEXT NOT NULL, head_sha TEXT NOT NULL, is_draft INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, gh_updated_at REAL NOT NULL, last_push_at REAL NOT NULL, reviewed_sha TEXT, chat_session TEXT);
+    CREATE TABLE pr_us (pr_id INTEGER NOT NULL, us_key TEXT NOT NULL, link TEXT NOT NULL, missed_at REAL);
+    CREATE TABLE runs (id INTEGER PRIMARY KEY AUTOINCREMENT, us_key TEXT NOT NULL, pr_id INTEGER NOT NULL, event_id TEXT NOT NULL, trigger TEXT NOT NULL, mode TEXT NOT NULL, head_sha TEXT NOT NULL, since_sha TEXT, skills TEXT NOT NULL, session TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, pid INTEGER, queued_at REAL NOT NULL, started_at REAL, finished_at REAL, error TEXT);
+    CREATE TABLE drafts (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, us_key TEXT NOT NULL, pr_id INTEGER NOT NULL, kind TEXT NOT NULL, severity TEXT NOT NULL, path TEXT, line INTEGER, line_text TEXT, in_reply_to INTEGER, body TEXT NOT NULL, skill TEXT NOT NULL, head_sha TEXT NOT NULL, status TEXT NOT NULL, edited INTEGER NOT NULL DEFAULT 0, updated_after_chat INTEGER NOT NULL DEFAULT 0, github_url TEXT, created_at REAL NOT NULL, decided_at REAL);
+    CREATE TABLE proposals (id INTEGER PRIMARY KEY AUTOINCREMENT, us_key TEXT NOT NULL, run_id INTEGER, section TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL, decided_at REAL);
+    CREATE TABLE tick_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, outcome TEXT NOT NULL, prs_seen INTEGER NOT NULL DEFAULT 0, enqueued INTEGER NOT NULL DEFAULT 0, error TEXT);
+    INSERT INTO kv VALUES ('polling','on');
+    INSERT INTO us (key,title,state,added_at) VALUES ('OMP-1','t','running',1);
+    INSERT INTO prs (repo,number,title,url,head_ref,head_sha,state,gh_updated_at,last_push_at,chat_session) VALUES ('o/r',7,'pr','u','b','abc','OPEN',1,2,'warp');
+    INSERT INTO pr_us VALUES (1,'OMP-1','key',9);
+    INSERT INTO runs (us_key,pr_id,event_id,trigger,mode,head_sha,skills,session,status,queued_at) VALUES ('OMP-1',1,'e1','pr','first','abc','[]','s','ok',1),('OMP-1',1,'e2','push','followup','abc','[]','s','running',2);
+    INSERT INTO drafts (run_id,us_key,pr_id,kind,severity,path,line,body,skill,head_sha,status,created_at) VALUES (1,'OMP-1',1,'comment','major','a.ts',4,'body','s','abc','stale',3);
+    INSERT INTO proposals (us_key,section,text,status,created_at) VALUES ('OMP-1','Rules','x','open',1),('OMP-1','Rules','y','approved',1);
+    INSERT INTO tick_log (at,outcome,prs_seen,enqueued) VALUES (1,'ok',3,1),(2,'error',0,0);
+    """
+    sqlite3_exec(db, ddl, nil, nil, nil); sqlite3_close(db)
+    let snap = USReviewStore.load(path: path)
+    let p = snap?.prsByUS["OMP-1"]?.first
+    check(snap?.us.first?.key == "OMP-1" && p?.number == 7 && p?.chatSession == "warp" && p?.missedAt == 9, "usreview: load joins prs via pr_us")
+    check(snap?.runsByPR[1]?.first?.status == "running" && snap?.draftsByPR[1]?.first?.line == 4 && snap?.draftsByPR[1]?.first?.status == "stale", "usreview: load runs newest first and drafts by PR")
+    check(snap?.proposalsByUS["OMP-1"]?.count == 1 && snap?.pollingOn == true && snap?.lastTick?.outcome == "error", "usreview: load open proposals, polling, last tick")
+    let wpath = NSTemporaryDirectory() + "usr-wal-\(UUID().uuidString).sqlite"
+    defer { for x in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: wpath + x) } }
+    try? FileManager.default.copyItem(atPath: path, toPath: wpath)
+    var wal: OpaquePointer?
+    sqlite3_open(wpath, &wal); sqlite3_exec(wal, "PRAGMA journal_mode=WAL;", nil, nil, nil); sqlite3_close(wal)
+    let idle = !FileManager.default.fileExists(atPath: wpath + "-shm") ? USReviewStore.load(path: wpath) : nil
+    check(idle?.us.first?.key == "OMP-1", "usreview: WAL db with no -shm (engine idle) still loads read-only")
+    let lpath = NSTemporaryDirectory() + "usr-live-\(UUID().uuidString).sqlite"
+    defer { for x in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: lpath + x) } }
+    var writer: OpaquePointer?
+    sqlite3_open(lpath, &writer)
+    sqlite3_exec(writer, "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;", nil, nil, nil)
+    sqlite3_exec(writer, ddl, nil, nil, nil)
+    let walSize = (try? FileManager.default.attributesOfItem(atPath: lpath + "-wal")[.size] as? Int) ?? 0
+    let live = walSize > 0 ? USReviewStore.load(path: lpath) : nil
+    check(live?.us.first?.key == "OMP-1" && live?.draftsByPR[1]?.count == 1, "usreview: rows only in the -wal (engine writing) are read")
+    sqlite3_close(writer)
+    var broken: OpaquePointer?
+    let bpath = NSTemporaryDirectory() + "usr-broken-\(UUID().uuidString).sqlite"
+    defer { try? FileManager.default.removeItem(atPath: bpath) }
+    sqlite3_open(bpath, &broken)
+    sqlite3_exec(broken, "CREATE TABLE us (key TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, jira_status TEXT NOT NULL DEFAULT '', added_at REAL NOT NULL, stopped_at REAL, reopened_at REAL, dismissed_at REAL);", nil, nil, nil); sqlite3_close(broken)
+    if case .failed = USReviewStore.read(path: bpath) { check(true, "usreview: missing table is a failure, not a partial snapshot") } else { check(false, "usreview: missing table is a failure, not a partial snapshot") }
+    MainActor.assumeIsolated {
+        let store = USReviewStore(path: path, refreshesHealth: false)
+        check(store.engineInstalled && store.lastError == nil && store.snapshot.us.count == 1, "usreview: store loads snapshot")
+        let flaky = USReviewStore(path: bpath, refreshesHealth: false)
+        check(flaky.engineInstalled && flaky.lastError != nil, "usreview: unreadable db counts as installed and surfaces error")
+        flaky.snapshot = store.snapshot
+        flaky.reload()
+        check(flaky.engineInstalled && flaky.snapshot.us.count == 1 && flaky.lastError != nil, "usreview: read error keeps previous snapshot")
+        var posted: [(String, String, [String: String])] = []
+        let watched = USReviewStore(path: path, refreshesHealth: false, notify: { posted.append(($0, $1, $2)) })
+        check(posted.isEmpty, "usreview notify: first load never notifies, even with finished runs")
+        var w: OpaquePointer?
+        sqlite3_open(path, &w)
+        sqlite3_exec(w, "UPDATE runs SET status='ok' WHERE id=2; INSERT INTO drafts (run_id,us_key,pr_id,kind,severity,body,skill,head_sha,status,created_at) VALUES (2,'OMP-1',1,'comment','minor','b','s','abc','open',4),(2,'OMP-1',1,'comment','minor','c','s','abc','open',4);", nil, nil, nil)
+        watched.reload()
+        check(posted.count == 1 && posted[0].0 == "OMP-1 · r#7" && posted[0].1 == "2 drafts" && posted[0].2["pr"] == "r#7" && posted[0].2["us"] == "OMP-1", "usreview notify: run turning ok posts '<US> · <repo>#<n>' with its draft count and pr target")
+        watched.reload()
+        check(posted.count == 1, "usreview notify: an unchanged reload does not repeat")
+        sqlite3_exec(w, "UPDATE runs SET status='failed' WHERE id=2;", nil, nil, nil); sqlite3_close(w)
+        watched.reload()
+        check(posted.count == 2 && posted[1].0 == "Review failed" && posted[1].1 == "OMP-1 · r#7", "usreview notify: run turning failed posts 'Review failed'")
+        check(USReviewLogic.openDraftCount(watched.snapshot) == 2, "usreview badge: counts open drafts of active US, not stale ones")
+    }
+}
+func usReviewHealth() {
+    let run = { (id: Int64, st: String) in RunRow(id: id, usKey: "A", prId: 1, trigger: "pr", mode: "first", headSha: "s", status: st, attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil) }
+    check(USReviewLogic.newlyFinished([run(1, "running")], [run(1, "ok")]).map(\.id) == [1], "usreview newlyFinished: running -> ok")
+    check(USReviewLogic.newlyFinished([run(1, "queued")], [run(1, "failed")]).map(\.id) == [1], "usreview newlyFinished: queued -> failed")
+    check(USReviewLogic.newlyFinished([run(1, "ok")], [run(1, "ok")]).isEmpty, "usreview newlyFinished: already ok is not new")
+    check(USReviewLogic.newlyFinished([run(1, "running")], [run(1, "stopped")]).isEmpty, "usreview newlyFinished: stopped is not announced")
+    check(USReviewLogic.newlyFinished([run(1, "ok")], [run(2, "ok"), run(1, "ok")]).map(\.id) == [2], "usreview newlyFinished: run first seen already finished")
+    let json = #"{"failedRuns":[{"runId":4,"pr":"fe#9","error":"boom","at":10}],"stuckRuns":[{"runId":5,"pr":"be#2","startedAt":3}],"perSkill":[{"skill":"sec","posted":2,"edited":1,"dropped":1,"editDropRate":0.5}],"lastTick":{"at":7,"outcome":"ok","error":null}}"#
+    let h = USHealth.parse(json)
+    check(h?.warnings == 2 && h?.failedRuns.first?.pr == "fe#9" && h?.stuckRuns.first?.runId == 5 && h?.perSkill.first?.editDropRate == 0.5 && h?.lastTick?.outcome == "ok" && h?.lastTick?.error == nil, "usreview health: parses engine JSON")
+    check(USHealth.parse("not json") == nil && USHealth.parse(#"{"failedRuns":[],"stuckRuns":[],"perSkill":[],"lastTick":null}"#)?.warnings == 0, "usreview health: garbage is nil, empty is healthy")
+}
+func usReviewView() {
+    check(Combo(key: "↓", mods: 0).keyEquivalent.character == KeyEquivalent.downArrow.character, "usreview view: ↓ combo maps to downArrow")
+    check(Combo(key: "↑", mods: 0).keyEquivalent.character == KeyEquivalent.upArrow.character && Combo(key: "p", mods: 0).keyEquivalent.character == "p", "usreview view: ↑ maps to upArrow, letters unchanged")
+    check(USReviewNav.eventKey(keyCode: 125, chars: "\u{F701}") == "↓" && USReviewNav.eventKey(keyCode: 126, chars: nil) == "↑" && USReviewNav.eventKey(keyCode: 35, chars: "P") == "p", "usreview view: event key normalises arrows and case")
+    let map = ShortcutStore.defaults()
+    check(USReviewNav.actionId(key: "p", mods: [], map: map) == "usreview.post" && USReviewNav.actionId(key: "↓", mods: [.numericPad, .function], map: map) == "usreview.next", "usreview view: bare key resolves its usreview action")
+    check(USReviewNav.actionId(key: "p", mods: .command, map: map) == nil && USReviewNav.actionId(key: "1", mods: .command, map: map) == nil, "usreview view: modified or non-usreview combos are not routed")
+    var custom = map; custom["usreview.post"] = Combo(key: "o", mods: 0)
+    check(USReviewNav.actionId(key: "o", mods: [], map: custom) == "usreview.post" && USReviewNav.actionId(key: "p", mods: [], map: custom) == nil, "usreview view: rebinding is honoured")
+    check(USReviewNav.shouldRoute(tabSelected: true, textEditing: false, modalOpen: false), "usreview view: routes on the tab with no text focus")
+    check(!USReviewNav.shouldRoute(tabSelected: false, textEditing: false, modalOpen: false) && !USReviewNav.shouldRoute(tabSelected: true, textEditing: true, modalOpen: false) && !USReviewNav.shouldRoute(tabSelected: true, textEditing: false, modalOpen: true), "usreview view: no routing off-tab, while typing or with a sheet")
+    check(USReviewNav.step([1, 2, 3], from: nil, by: 1) == 1 && USReviewNav.step([1, 2, 3], from: nil, by: -1) == 3, "usreview view: first key picks an end")
+    check(USReviewNav.step([1, 2, 3], from: 2, by: 1) == 3 && USReviewNav.step([1, 2, 3], from: 3, by: 1) == 3 && USReviewNav.step([1, 2, 3], from: 1, by: -1) == 1, "usreview view: step moves and clamps")
+    check(USReviewNav.step([1, 2], from: 9, by: 1) == 1 && USReviewNav.step([], from: 1, by: 1) == nil, "usreview view: vanished selection restarts, empty list clears")
+    check(!USReviewNav.canDrop("") && !USReviewNav.canDrop("  \n\t") && USReviewNav.canDrop(" dup "), "usreview view: drop needs a non-blank reason")
+    let sd = { (st: String) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "b", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
+    check(USReviewNav.canSubmit(.edit, sd("open"), locked: false, text: "x") && USReviewNav.canSubmit(.drop, sd("open"), locked: false, text: "dup"),
+          "usreview view: open Edit/Drop submit on an unlocked open draft")
+    check(!USReviewNav.canSubmit(.edit, sd("open"), locked: true, text: "x") && !USReviewNav.canSubmit(.drop, sd("open"), locked: true, text: "dup"),
+          "usreview view: an already-open Edit/Drop can't submit once the PR is chat-locked")
+    check(!USReviewNav.canSubmit(.edit, sd("stale"), locked: false, text: "x") && USReviewNav.canSubmit(.drop, sd("stale"), locked: false, text: "dup"),
+          "usreview view: a draft that went stale can't save its open Edit but can still be dropped")
+    check(!USReviewNav.canSubmit(.edit, sd("open"), locked: false, text: " \n"), "usreview view: blank edit can't be saved")
+    let pr = { (id: Int64, sha: String, reviewed: String?, link: String, chat: String?, missed: Double?) in PRRow(id: id, repo: "o/r", number: Int(id), title: "", url: "u\(id)", headRef: "", headSha: sha, isDraft: false, state: "OPEN", lastPushAt: 0, reviewedSha: reviewed, chatSession: chat, link: link, missedAt: missed) }
+    let running = RunRow(id: 1, usKey: "A", prId: 5, trigger: "pr", mode: "first", headSha: "s", status: "running", attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil)
+    let prs = [pr(1, "s", nil, "key", nil, nil), pr(2, "n", "s", "manual", nil, nil), pr(3, "s", "s", "key", nil, nil), pr(4, "s", nil, "related", nil, nil), pr(5, "s", nil, "key", nil, nil), pr(6, "s", nil, "key", "warp", nil), pr(7, "s", nil, "key", nil, 9)]
+    check(USReviewNav.reviewAllTargets(prs, runsByPR: [5: [running]]).map(\.id) == [1, 2], "usreview view: review all new = not reviewed or new push, skipping related/running/locked/missed")
+    let d = { (id: Int64, st: String) in DraftRow(id: id, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
+    check(USReviewNav.visibleDrafts([d(1, "open"), d(2, "posted"), d(3, "stale"), d(4, "dropped"), d(5, "pending")]).map(\.id) == [1, 3], "usreview view: only open and stale drafts are listed")
+}
+func usReviewCLI() {
+    let cases: [(USReviewCLIAction, [String])] = [
+        (.follow(key: "OMPBLINK-1"), ["follow", "OMPBLINK-1"]),
+        (.unfollow(key: "OMPBLINK-1"), ["unfollow", "OMPBLINK-1"]),
+        (.sync(key: "OMPBLINK-1"), ["sync", "OMPBLINK-1"]),
+        (.link(url: "https://github.com/o/r/pull/5", key: "OMPBLINK-1"), ["link", "https://github.com/o/r/pull/5", "OMPBLINK-1"]),
+        (.link(url: "https://github.com/o/r/pull/5", key: nil), ["link", "https://github.com/o/r/pull/5"]),
+        (.review(target: "o/r#5", usKey: "OMPBLINK-1"), ["review", "o/r#5", "--us", "OMPBLINK-1"]),
+        (.recheck(target: "o/r#5"), ["recheck", "o/r#5"]),
+        (.stopRuns(pr: nil), ["stop-runs"]),
+        (.stopRuns(pr: "o/r#5"), ["stop-runs", "--pr", "o/r#5"]),
+        (.post(id: 7), ["draft", "7", "post"]),
+        (.pending(id: 7), ["draft", "7", "pending"]),
+        (.edit(id: 7, bodyFile: "/x/b.md"), ["draft", "7", "edit", "--body-file", "/x/b.md"]),
+        (.drop(id: 7, reason: "dup"), ["draft", "7", "drop", "--reason", "dup"]),
+        (.chat(id: 7), ["chat", "7"]),
+        (.approve(proposalId: 3), ["proposal", "3", "approve"]),
+        (.reject(proposalId: 3), ["proposal", "3", "reject"]),
+        (.polling(on: true), ["polling", "on"]),
+        (.polling(on: false), ["polling", "off"]),
+        (.dismissReopen(key: "OMPBLINK-1"), ["dismiss-reopen", "OMPBLINK-1"]),
+        (.note(key: "OMPBLINK-1", text: "a b"), ["note", "OMPBLINK-1", "a b"]),
+    ]
+    for (a, want) in cases { check(USReviewCLI.argv(for: a) == want, "uscli argv: \(want.joined(separator: " "))") }
+    check(USReviewCLI.bannerMessage(code: 0, stderr: "") == nil, "uscli banner: success has none")
+    check(USReviewCLI.bannerMessage(code: 3, stderr: "draft 7 is stale") == "Line moved — draft marked stale", "uscli banner: exit 3 is stale")
+    check(USReviewCLI.bannerMessage(code: 1, stderr: "warn\nOMPBLINK-9: not followed\n\n") == "OMPBLINK-9: not followed", "uscli banner: last stderr line")
+    check(USReviewCLI.bannerMessage(code: 2, stderr: " \n") == "us exited with code 2", "uscli banner: empty stderr fallback")
+    let dir = NSTemporaryDirectory() + "uscli-\(UUID().uuidString)"
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let fake = dir + "/us"
+    try? "#!/bin/sh\necho \"args:$*\" >&2\n[ \"$1\" = draft ] && [ \"$3\" = edit ] && cat \"$5\" >&2\nexit 3\n".write(toFile: fake, atomically: true, encoding: .utf8)
+    chmod(fake, 0o755)
+    let slow = dir + "/slow"
+    try? "#!/bin/sh\nexec sleep 30\n".write(toFile: slow, atomically: true, encoding: .utf8)
+    chmod(slow, 0o755)
+    let sema = DispatchSemaphore(value: 0)
+    var r1 = USCLIResult(code: -1, stderr: ""), r2 = r1, r3 = r1, r4 = r1
+    let t0 = Date()
+    Task.detached {
+        r1 = await USReviewCLI.run(["follow", "K-1"], executable: fake)
+        r2 = await USReviewCLI.edit(id: 4, body: "hello body", executable: fake)
+        r3 = await USReviewCLI.run(["x"], executable: dir + "/missing")
+        r4 = await USReviewCLI.run(["health"], executable: slow, timeout: 0.5)
+        sema.signal()
+    }
+    sema.wait()
+    check(r1.code == 3 && r1.stderr.contains("args:follow K-1"), "uscli run: exit code and stderr captured")
+    check(r2.stderr.contains("hello body") && r2.stderr.contains("edit --body-file"), "uscli edit: body passed via file")
+    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()))?.filter { $0.hasPrefix("us-draft-4-") } ?? []
+    check(leftovers.isEmpty, "uscli edit: temp file removed")
+    check(r3.code == 127, "uscli run: missing executable is 127")
+    check(r4.code == 124 && r4.stderr.contains("timed out") && Date().timeIntervalSince(t0) < 10, "uscli run: hung us is terminated with a timeout result")
+    try? FileManager.default.removeItem(atPath: dir)
+}
+usReviewView(); usReviewHealth(); usReviewStore(); usReviewShortcuts(); usReviewCLI(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

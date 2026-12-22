@@ -1,0 +1,373 @@
+<!doctype html><meta charset=utf-8><title>US Review: key screens 1</title><style>
+/* Governing spine sections:
+   DESIGN.md  → Colors (darkened tokens, light only), Components (header bar, Stop now, US row, Stopped group, Reopened banner,
+                Proposals, PR card, state chips, draft card, stale draft, inline edit/drop, error banner, Health sheet, Missed list, keycap)
+   EXPERIENCE.md → Component Patterns (Stop now, Shortcuts, Missed while OFF, Related PR, Draft card actions), State Patterns
+                (Runs active, Polling OFF→ON, Jira 401, Poster refused, Nothing left to approve), Interaction Primitives (Shortcut registration)
+   Tokens: window #f6f6f9 · card #fff · ink #1d1d1f/#555/#8a8a90 · accent #0062cc (white 5.8:1)
+   red #b4232a/#fde5e6 5.5 · orange #8f4d00/#fff0dc 5.8 · green #16703a/#e2f7e8 5.5 · blue #0a5fd0/#e6f0ff 5.1 · purple #6c4bd8/#efe9ff 4.9 · grey #666/#eeeef2 5.0
+   stale note #7a4700 · stale ring #f0c36d on #fffdf6 · banner #fff8dc/#ecd98a · error banner #fde5e6/#f3c2c4. Light only (deliberate). */
+*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif}
+body{margin:0;padding:28px;background:#e4e4ea;color:#1d1d1f;font-size:13px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 4px}
+p.s,p.r{color:#555;max-width:1000px;margin:0 0 12px;font-size:12.5px}
+nav.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 22px;position:sticky;top:0;z-index:5;padding:8px 0;background:#e4e4ea}
+nav.tabs a{padding:5px 11px;border-radius:8px;background:#fff;color:#1d1d1f;text-decoration:none;font-weight:600;font-size:12px;box-shadow:0 1px 2px #0002}
+section{margin-bottom:56px}
+.row2{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
+.lbl{font-size:11px;font-weight:700;color:#666;text-transform:uppercase;letter-spacing:.04em;margin:0 0 6px}
+.mono{font:11px ui-monospace,Menlo,monospace;background:#f3f1ed;border-radius:4px;padding:1px 5px;color:#333;white-space:nowrap}
+code{font:11.5px ui-monospace,Menlo,monospace}
+.mut{color:#8a8a90;font-size:12px}.sp{flex:1}
+.win{width:1240px;background:#f6f6f9;border-radius:12px;box-shadow:0 10px 36px #0003,0 0 0 .5px #0003;overflow:hidden;position:relative}
+.win.md{width:960px}.win.sm{width:700px}
+.tb{height:30px;display:flex;align-items:center;gap:8px;padding:0 12px;background:#ecebe8;border-bottom:1px solid #d9d7d2}
+.tb i{width:12px;height:12px;border-radius:50%;display:inline-block}.tb .t{flex:1;text-align:center;font-size:12px;font-weight:600;color:#555;margin-right:52px}
+.frame{display:flex;min-height:560px}.frame.short{min-height:300px}
+.sb{width:188px;flex:none;background:#e8e5e0;padding:8px;border-right:1px solid #d9d7d2;font-size:12.5px}
+.sb .g{font-size:10px;letter-spacing:.06em;color:#8a857d;margin:12px 8px 4px;font-weight:600}
+.sb .it{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:7px;margin:1px 0}
+.sb .ic{width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:#fff}
+.sb .on{background:#2f6fed;color:#fff}.sb .bd{margin-left:auto;font-size:10px;background:#0002;border-radius:9px;padding:1px 6px}.sb .on .bd{background:#fff3}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.bar{display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid #e4e4ea;background:#fff;flex-wrap:wrap}
+.bar .ttl{font-weight:700;font-size:15px;margin-right:6px}
+.sw{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.sw b{width:30px;height:18px;border-radius:9px;background:#34c759;position:relative;display:inline-block}
+.sw b:after{content:"";position:absolute;top:2px;left:14px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003}
+.sw.off b{background:#d1d1d6}.sw.off b:after{left:2px}
+.health{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;background:#e2f7e8;color:#16703a}
+.health.warn{background:#fff0dc;color:#8f4d00}
+.fld{background:#eeeef2;border-radius:7px;padding:5px 10px;color:#888;font-size:12px}
+.btn{border:1px solid #dcdce2;border-radius:7px;padding:3px 9px;font-size:12px;background:#fff;white-space:nowrap;color:#1d1d1f;display:inline-block}
+.btn.p{background:#0062cc;color:#fff;border-color:#0062cc}.btn.d{color:#b4232a}.btn.w{color:#6c4bd8}.btn.sm{padding:2px 7px;font-size:11.5px}
+.btn.stop{color:#b4232a;font-weight:600}
+.btn.dis{opacity:.4;cursor:not-allowed}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:600;background:#eeeef2;color:#666;white-space:nowrap}
+.chip.red{background:#fde5e6;color:#b4232a}.chip.or{background:#fff0dc;color:#8f4d00}.chip.pu{background:#efe9ff;color:#6c4bd8}.chip.gr{background:#e2f7e8;color:#16703a}.chip.bl{background:#e6f0ff;color:#0a5fd0}
+.jira{font-size:10px;font-weight:700;letter-spacing:.04em;border-radius:4px;padding:2px 6px;background:#e6f0ff;color:#0a5fd0}
+.jira.dev{background:#e2f7e8;color:#16703a}
+.banner{display:flex;align-items:center;gap:10px;padding:8px 14px;background:#fff8dc;border-bottom:1px solid #ecd98a;font-size:12.5px}
+.banner.err{background:#fde5e6;border-bottom-color:#f3c2c4;color:#b4232a}
+.spin{width:11px;height:11px;border-radius:50%;border:2px solid #0062cc;border-top-color:transparent;display:inline-block}
+.dr{background:#fff;border-radius:12px;padding:10px 12px;margin:8px 0;box-shadow:0 1px 3px #0001,0 0 0 .5px #0001}
+.dr.sel{box-shadow:0 0 0 2px #0062cc,0 1px 3px #0001}
+.dr .h{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dr .body{margin:7px 0 4px;line-height:1.45;font-size:12.5px;color:#333;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.dr .more{font-size:11.5px;color:#0062cc;font-weight:600}
+.dr .acts{display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap}
+.dr.stale{box-shadow:0 0 0 1.5px #f0c36d,0 1px 3px #0001;background:#fffdf6}
+.stalebox{margin-top:6px;font-size:11.5px;color:#7a4700;background:#fff0dc;border-radius:6px;padding:4px 8px}
+.errline{margin-top:6px;font-size:11.5px;color:#b4232a}
+.skill{font-size:11px;color:#6c4bd8;font-weight:600}
+.edit{width:100%;min-height:92px;border-radius:7px;background:#eeeef2;box-shadow:0 0 0 2px #0062cc;padding:8px 10px;font-size:12.5px;line-height:1.45;color:#1d1d1f;margin:8px 0 2px}
+.reason{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #f0f0f4}
+.reason label{font-size:11.5px;font-weight:600;color:#555;white-space:nowrap}
+.reason .in{flex:1;background:#eeeef2;border-radius:7px;padding:5px 9px;font-size:12px;color:#1d1d1f;box-shadow:0 0 0 2px #0062cc}
+.reason .in.ph{color:#8a8a90}
+.pr{background:#fff;border-radius:14px;padding:10px 14px;margin-bottom:8px;box-shadow:0 1px 3px #0001,0 0 0 .5px #0001}
+.pr .h{display:flex;align-items:center;gap:9px}
+.pr .rp{font-weight:600;font-size:13px;white-space:nowrap}.pr .tt{color:#555;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pr .chev{color:#8a8a90;width:14px}
+.pr.rel{background:#fbfbfd;box-shadow:0 0 0 1px #e1e1e8 inset}
+.pr .drafts{margin:8px 0 0 23px;border-top:1px solid #f0f0f4;padding-top:2px}
+.grp{display:flex;align-items:center;gap:8px;margin:12px 2px 6px;font-weight:700;font-size:11.5px;letter-spacing:.03em;text-transform:uppercase;color:#666}
+.grp .n{background:#e6e6ec;border-radius:999px;padding:1px 8px;font-size:11px}
+.empty{text-align:center;padding:40px 20px;color:#666}
+.empty .ok{width:52px;height:52px;border-radius:50%;background:#e2f7e8;color:#16703a;font-size:26px;display:grid;place-items:center;margin:0 auto 10px}
+.empty b{display:block;font-size:15px;color:#1d1d1f;margin-bottom:4px}
+.list{width:300px;flex:none;border-right:1px solid #e4e4ea;padding:10px;background:#f6f6f9}
+.us{background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px #0001,0 0 0 .5px #0001}
+.us.sel{box-shadow:0 0 0 2px #0062cc,0 1px 3px #0001}
+.us .k{font-weight:700;font-size:13px}.us .nm{font-size:12px;color:#555;margin:2px 0 6px}
+.us .cnt{display:flex;gap:5px;flex-wrap:wrap}
+.us.stopped{background:#fbfbfd;box-shadow:0 0 0 1px #e1e1e8 inset}.us.stopped .k{color:#555}
+.reopen{display:flex;align-items:center;gap:6px;margin-top:8px;background:#fff0dc;color:#8f4d00;border-radius:8px;padding:6px 8px;font-size:12px;font-weight:600}
+.det{flex:1;padding:12px 16px;overflow:hidden;min-width:0}
+.ush{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.ush .k{font-size:17px;font-weight:700}
+.prop{background:#fff;border-radius:12px;padding:9px 12px;margin-bottom:6px;box-shadow:0 1px 3px #0001,0 0 0 .5px #0001;display:flex;gap:10px;align-items:flex-start}
+.prop .tx{flex:1;font-size:12.5px;line-height:1.45}
+.prop .src{font-size:11.5px;color:#8a8a90;margin-top:3px}
+/* sheet */
+.dim{position:absolute;inset:30px 0 0 0;background:#0000002e;display:flex;justify-content:center;align-items:flex-start}
+.sheet{width:600px;margin-top:0;background:#f6f6f9;border-radius:0 0 12px 12px;box-shadow:0 12px 40px #0004;padding:16px}
+.sheet h3{margin:0 0 2px;font-size:15px}
+.card{background:#fff;border-radius:12px;padding:10px 12px;margin-top:10px;box-shadow:0 1px 3px #0001,0 0 0 .5px #0001}
+.card h4{margin:0 0 6px;font-size:12px;display:flex;align-items:center;gap:6px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td,th{padding:5px 4px;border-top:1px solid #f0f0f4;text-align:left;vertical-align:middle}
+th{font-size:11px;color:#666;font-weight:600;border-top:0}
+td.r,th.r{text-align:right}
+/* settings */
+.set{width:560px;background:#ececf0;border-radius:12px;box-shadow:0 10px 36px #0003,0 0 0 .5px #0003;overflow:hidden}
+.set .body{padding:14px 18px 18px;max-height:none}
+.fs{font-size:11.5px;color:#666;font-weight:600;margin:12px 4px 5px}
+.fg{background:#fff;border-radius:9px;box-shadow:0 0 0 .5px #0002}
+.fr{display:flex;align-items:center;gap:8px;padding:7px 10px;border-top:1px solid #ececf0;font-size:12.5px}
+.fr:first-child{border-top:0}
+.rec{font:12px ui-monospace,Menlo,monospace;width:110px;text-align:center;border:1px solid #dcdce2;border-radius:6px;padding:2px 0;background:#f9f9fb}
+.rec.on{background:#0062cc;color:#fff;border-color:#0062cc}
+.x{color:#8a8a90;font-size:13px}
+.cap{font-size:11.5px;color:#666;padding:8px 4px 0;line-height:1.4}
+.ic2{width:18px;text-align:center;color:#666}
+</style>
+
+<h1>US Review: key screens 1 (direction A, darkened tokens, light only)</h1>
+<p class=s>Near-1:1 mocks of every surface not covered by <code>directions-1.html</code>. All pills and accent buttons use the darkened inks (each ≥ 4.5:1 on its background). Content uses OMPBLINK-40304 / OMPBLINK-45331 and their PRs. For Khanh's single sign-off.</p>
+<nav class=tabs><a href="#s1">1 · Main + Stop now + Stale</a><a href="#s2">2 · Proposals</a><a href="#s3">3 · Stopped + Reopened</a><a href="#s4">4 · Health sheet</a><a href="#s5">5 · Edit / Drop</a><a href="#s6">6 · Missed while OFF</a><a href="#s7">7 · Errors</a><a href="#s8">8 · 2-US + Related</a><a href="#s9">9 · Settings → Shortcuts</a><a href="#s10">10 · Nothing left</a></nav>
+
+<!-- =============================================================== 1 -->
+<section id=s1>
+<h2>1 · Main two-pane: runs active (Stop now) + stale draft</h2>
+<p class=r>Two runs in flight → "■ Stop now (2)" next to the switch, "■ Stop" on each running card. The selected draft (accent ring) is the keyboard target for ↑/↓ P G C E D. Stale draft: Recheck primary, Post and Pending disabled, Chat and Drop remain, Edit hidden. Spine: EXPERIENCE Component Patterns → Stop now, Shortcuts; Draft card actions → Recheck; State Patterns → Runs active.</p>
+<div class=win><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>DevHub</span></div>
+<div class=frame>
+ <div class=sb>
+  <div class=g>WORK</div>
+  <div class=it><span class=ic style="background:#5856d6">📝</span>Notes</div>
+  <div class=it><span class=ic style="background:#34c759">⚡</span>Connections</div>
+  <div class=it><span class=ic style="background:#ff9500">✓</span>Todos<span class=bd>3</span></div>
+  <div class="it on"><span class=ic style="background:#ffffff33">◎</span>US Review<span class=bd>7</span></div>
+  <div class=g>DATA</div>
+  <div class=it><span class=ic style="background:#5856d6">▤</span>DB Query</div>
+  <div class=it><span class=ic style="background:#32ade6">⌁</span>Ports</div>
+  <div class=it><span class=ic style="background:#8e8e93">🔑</span>Vault</div>
+  <div class=g>UTILITIES</div>
+  <div class=it><span class=ic style="background:#ff2d55">📋</span>Clipboard</div>
+  <div class=it><span class=ic style="background:#a2845e">🛠</span>Tools</div>
+ </div>
+ <div class=main>
+  <div class=bar><span class=ttl>US Review</span><span class=sw><b></b>Polling ON</span><span class="btn sm stop">■ Stop now (2)</span><span class=mut>Last poll 2 min ago</span><span class=health>● Healthy</span><span class=sp></span>
+   <span class=fld style="width:240px">🔗 Paste PR link…</span><span class=fld style="width:140px">OMPBLINK-…</span><span class="btn p">+ Follow US</span></div>
+  <div class=frame style="min-height:600px">
+   <div class=list>
+    <div class=grp style="margin-top:2px">Followed <span class=n>2</span></div>
+    <div class="us sel"><div style="display:flex;align-items:center;gap:6px"><span class=k>OMPBLINK-40304</span><span class=sp></span><span class=jira>IN DEVELOPMENT</span></div>
+     <div class=nm>Booking amendment: edit container gross weight</div>
+     <div class=cnt><span class=chip>3 PRs</span><span class="chip bl">4 drafts</span><span class="chip red">1 blocker</span><span class="chip or">1 changed</span></div></div>
+    <div class=us><div style="display:flex;align-items:center;gap:6px"><span class=k>OMPBLINK-45331</span><span class=sp></span><span class=jira>IN DEVELOPMENT</span></div>
+     <div class=nm>Hold release when VGM differs from declared weight</div>
+     <div class=cnt><span class=chip>2 PRs</span><span class="chip bl">2 drafts</span></div></div>
+   </div>
+   <div class=det>
+    <div class=ush><span class=k>OMPBLINK-40304</span><span class=jira>IN DEVELOPMENT</span><span class=mut>· synced 2 min ago</span><span class=sp></span>
+     <span class=btn>↻ Sync PRs</span><span class="btn p">Review all new (0)</span><span class="btn d">Unfollow</span></div>
+    <div class=pr><div class=h><span class=chev>⌄</span><span class=rp>om-newblink-frontend#3775</span><span class=tt>feat(OMPBLINK-40304): weight edit form with unit switch</span><span class=sp></span><span class="chip red">4 drafts · 1 blocker</span><span class=mut>reviewed @ a1c9e2f</span></div>
+     <div class=drafts>
+      <div class="dr sel"><div class=h><span class="chip red">blocker</span><span class=mono>src/app/booking/amend/weight-edit.component.ts:142</span><span class=skill>bmad-ponytail-review</span></div>
+       <div class=body><code>onSubmit()</code> posts <code>grossWeight</code> without the unit the user picked, but <span class=mono>AmendCargoDto.weightUnit</span> in om-newblink-web-bff-service#912 is required. Example: user switches to LBS, types 22,046 and we send <code>{ grossWeight: 22046 }</code>, so the BFF stores 22,046 kg instead of 10,000 kg and the VGM check fails downstream. @dev please send <code>weightUnit</code> with the payload (or convert to kg before posting) and add a unit test for the LBS path. Owner: PR author.</div>
+       <span class=more>Show more</span>
+       <div class=acts><span class="btn p sm">Post</span><span class="btn sm">Pending</span><span class="btn w sm">⌘ Chat in Warp</span><span class="btn sm">Edit</span><span class="btn d sm">Drop</span><span class=sp></span><span class=mut style="font-size:11px">P · G · C · E · D</span></div></div>
+      <div class="dr stale"><div class=h><span class="chip or">major</span><span class=mono>src/app/booking/amend/weight-edit.component.html:58</span><span class=skill>bmad-ponytail-review</span><span class="chip or">⚠ Stale</span></div>
+       <div class=body>The Save button stays enabled while <code>form.pending</code> is true, so a double click sends two PUT requests. Example: async validator on container no. takes ~800 ms, user clicks twice, booking revision goes 7 → 9 with identical data. @dev please bind <code>[disabled]="form.invalid || form.pending || saving"</code>.</div>
+       <div class=stalebox>Line 58 changed in a new push (a1c9e2f → 7f03b6d). Re-check before posting.</div>
+       <div class=acts><span class="btn p sm">Recheck</span><span class="btn sm dis" title="Stale: recheck first">Post</span><span class="btn sm dis" title="Stale: recheck first">Pending</span><span class="btn w sm">⌘ Chat in Warp</span><span class="btn d sm">Drop</span><span class=mut style="font-size:11px">Post and Pending are off until Recheck</span></div></div>
+      <div class=dr><div class=h><span class="chip bl">minor</span><span class=mono>src/app/booking/amend/weight-edit.service.ts:31</span><span class=skill>bmad-ponytail-review</span><span class="chip gr">✎ Updated after chat</span></div>
+       <div class=body><code>retry(3)</code> wraps a non-idempotent PUT. Example: first call times out at the gateway but succeeds on the BFF, the retry then hits a 409 revision conflict and the user sees "Save failed" for a save that worked. @dev please drop the retry for this call or send an idempotency key.</div>
+       <div class=acts><span class="btn p sm">Post</span><span class="btn sm">Pending</span><span class="btn w sm">⌘ Chat in Warp</span><span class="btn sm">Edit</span><span class="btn d sm">Drop</span></div></div>
+     </div></div>
+    <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-newblink-web-bff-service#912</span><span class=tt>feat(OMPBLINK-40304): AmendCargoDto weight unit</span><span class=sp></span><span class="chip bl"><span class=spin></span> Running… spec-review</span><span class=mut>started 1 min ago</span><span class="btn sm stop">■ Stop</span></div></div>
+    <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-blk-qa-workspace#141</span><span class=tt>test(OMPBLINK-40304): weight amendment test spec</span><span class=sp></span><span class="chip bl"><span class=spin></span> Running… bmad-ponytail-review</span><span class=mut>started 3 min ago</span><span class="btn sm stop">■ Stop</span></div></div>
+   </div>
+  </div>
+ </div>
+</div></div>
+</section>
+
+<!-- =============================================================== 2 -->
+<section id=s2>
+<h2>2 · Proposals section in the US pane</h2>
+<p class=r>Dossier updates proposed by the agent, above the PR cards. Approve → <code>us approve &lt;id&gt;</code>, Reject → <code>us reject &lt;id&gt;</code>. Hidden when there are none. Spine: EXPERIENCE Component Patterns → Proposals section; DESIGN Components → Proposals section.</p>
+<div class="win md"><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>DevHub — US Review</span></div>
+<div class=main><div class=det style="padding:14px 18px">
+ <div class=ush><span class=k>OMPBLINK-40304</span><span class=jira>IN DEVELOPMENT</span><span class=mut>· synced 2 min ago</span><span class=sp></span><span class=btn>↻ Sync PRs</span><span class="btn p">Review all new (1)</span><span class="btn d">Unfollow</span></div>
+ <div class=grp style="margin-top:4px">Proposals <span class=n>2</span></div>
+ <div class=prop><span class="chip bl">dossier · AC 3</span><div class=tx>Add: "Weight entered in LBS is converted to KG before save; BFF stores KG only." <div class=src>From spec-review on om-newblink-web-bff-service#912 · 08:47</div></div><span class="btn p sm">Approve</span><span class="btn sm">Reject</span></div>
+ <div class=prop><span class=chip>dossier · Out of scope</span><div class=tx>Add: "VGM tolerance per trade lane is handled in OMPBLINK-45331, not here." <div class=src>From bmad-ponytail-review on om-newblink-frontend#3775 · 08:52</div></div><span class="btn p sm">Approve</span><span class="btn sm">Reject</span></div>
+ <div class=grp>Pull requests <span class=n>3</span></div>
+ <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-newblink-frontend#3775</span><span class=tt>feat(OMPBLINK-40304): weight edit form with unit switch</span><span class=sp></span><span class="chip red">4 drafts · 1 blocker</span><span class=mut>reviewed @ a1c9e2f</span></div></div>
+ <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-newblink-web-bff-service#912</span><span class=tt>feat(OMPBLINK-40304): AmendCargoDto weight unit</span><span class=sp></span><span class="chip bl">1 draft</span><span class=mut>reviewed @ 5be04d1</span></div></div>
+ <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-blk-qa-workspace#141</span><span class=tt>test(OMPBLINK-40304): weight amendment test spec</span><span class=sp></span><span class="chip or">New push since review</span><span class=mut>1 draft · 3 new commits</span><span class="btn p sm">Review</span></div></div>
+</div></div></div>
+</section>
+
+<!-- =============================================================== 3 -->
+<section id=s3>
+<h2>3 · Stopped / auto-stopped US with "Reopened → Follow again?"</h2>
+<p class=r>[ASSUMPTION, needs sign-off] a collapsible STOPPED group under FOLLOWED. Auto-stopped rows say why. The engine reports OMPBLINK-39870 moved back before DEVELOPED → orange banner in its row. Follow again → <code>us add &lt;KEY&gt;</code>; Dismiss → <code>us reject &lt;id&gt;</code>. Spine: EXPERIENCE IA → US list, Reopened banner.</p>
+<div class="win sm"><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>DevHub — US Review (left list)</span></div>
+<div class=frame style="min-height:470px"><div class=list style="width:340px;border-right:0">
+ <div class=grp style="margin-top:2px">Followed <span class=n>2</span></div>
+ <div class=us><div style="display:flex;align-items:center;gap:6px"><span class=k>OMPBLINK-40304</span><span class=sp></span><span class=jira>IN DEVELOPMENT</span></div><div class=nm>Booking amendment: edit container gross weight</div><div class=cnt><span class=chip>3 PRs</span><span class="chip bl">4 drafts</span><span class="chip red">1 blocker</span></div></div>
+ <div class=us><div style="display:flex;align-items:center;gap:6px"><span class=k>OMPBLINK-45331</span><span class=sp></span><span class=jira>IN DEVELOPMENT</span></div><div class=nm>Hold release when VGM differs from declared weight</div><div class=cnt><span class=chip>2 PRs</span><span class="chip bl">2 drafts</span></div></div>
+ <div class=grp>⌄ Stopped <span class=n>2</span></div>
+ <div class="us stopped"><div style="display:flex;align-items:center;gap:6px"><span class=k>OMPBLINK-39870</span><span class=sp></span><span class=jira>IN DEVELOPMENT</span></div><div class=nm>Booking request: container weight validation</div><div class=mut>Auto-stopped 18 Dec · reached DEVELOPED</div>
+  <div class=reopen>↺ Reopened → Follow again?<span class=sp></span><span class="btn p sm">Follow again</span><span class="btn sm">Dismiss</span></div></div>
+ <div class="us stopped"><div style="display:flex;align-items:center;gap:6px"><span class=k>OMPBLINK-38112</span><span class=sp></span><span class="jira dev">DEVELOPED</span></div><div class=nm>Amendment history: show weight changes</div><div class=mut>Unfollowed 12 Dec</div></div>
+</div>
+<div class=det style="border-left:1px solid #e4e4ea"><div class=empty style="padding-top:120px"><b style="font-size:13px">Select a US</b>Stopped US are read-only. Follow again to sync and review.</div></div>
+</div></div>
+</section>
+
+<!-- =============================================================== 4 -->
+<section id=s4>
+<h2>4 · Health sheet (from the Health chip)</h2>
+<p class=r>Failed runs, stuck runs, edit/drop rate per skill. No daily run counts, no per-US budget. Spine: EXPERIENCE Health; Component Patterns → Health sheet.</p>
+<div class="win md" style="height:600px"><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>DevHub</span></div>
+ <div class=bar><span class=ttl>US Review</span><span class=sw><b></b>Polling ON</span><span class=mut>Last poll 1 min ago</span><span class="health warn">● 2 warnings</span><span class=sp></span><span class=fld style="width:200px">🔗 Paste PR link…</span><span class="btn p">+ Follow US</span></div>
+ <div class=dim><div class=sheet>
+  <div style="display:flex;align-items:center;gap:8px"><h3>Health</h3><span class="health warn">● 2 warnings</span><span class=sp></span><span class=mut>Rule-based · from the run log · last 7 days</span></div>
+  <div class=card><h4><span class="chip red">1</span> Failed runs</h4>
+   <table><tr><th>PR</th><th>Skill</th><th>Error</th><th>When</th><th></th></tr>
+   <tr><td><b>om-newblink-web-bff-service#912</b></td><td class=skill>spec-review</td><td>gh: HTTP 502 while fetching the diff</td><td class=mut>08:41</td><td class=r><span class="btn sm">Retry</span></td></tr></table></div>
+  <div class=card><h4><span class="chip or">1</span> Stuck runs <span class=mut style="font-weight:400">running longer than 30 min</span></h4>
+   <table><tr><th>PR</th><th>Skill</th><th>Running for</th><th></th></tr>
+   <tr><td><b>om-blk-qa-workspace#141</b></td><td class=skill>bmad-ponytail-review</td><td>38 min</td><td class=r><span class="btn sm stop">■ Stop</span></td></tr></table></div>
+  <div class=card><h4>Edit / drop rate per skill</h4>
+   <table><tr><th>Skill</th><th class=r>Drafts</th><th class=r>Edited</th><th class=r>Dropped</th><th>Top drop reason</th></tr>
+   <tr><td class=skill>bmad-ponytail-review</td><td class=r>24</td><td class=r>21%</td><td class=r>13%</td><td>already agreed with PO</td></tr>
+   <tr><td class=skill>spec-review</td><td class=r>11</td><td class=r>9%</td><td class=r><span class="chip or">27%</span></td><td>duplicate of an AC comment</td></tr></table></div>
+  <div style="display:flex;margin-top:12px"><span class=sp></span><span class="btn p">Done</span></div>
+ </div></div>
+</div>
+</section>
+
+<!-- =============================================================== 5 -->
+<section id=s5>
+<h2>5 · Inline Edit and Drop with required reason</h2>
+<p class=r>Edit: body becomes a text editor in the same card, Save / Cancel. Drop: reason field appears and is focused; Drop stays disabled until the reason is non-empty. Spine: EXPERIENCE Draft card actions → Edit, Drop; DESIGN Components → Inline edit / drop reason.</p>
+<div class=row2>
+ <div style="width:600px"><div class=lbl>Edit in place</div>
+  <div class=dr><div class=h><span class="chip bl">minor</span><span class=mono>src/app/booking/amend/weight-edit.service.ts:31</span><span class=skill>bmad-ponytail-review</span></div>
+   <div class=edit><code>retry(3)</code> wraps a non-idempotent PUT. Example: first call times out at the gateway but succeeds on the BFF, the retry then hits a 409 revision conflict and the user sees "Save failed" for a save that worked. @dev please drop the retry for this call or send an <code>Idempotency-Key</code> header. Owner: PR author.▍</div>
+   <div class=acts><span class="btn p sm">Save</span><span class="btn sm">Cancel</span><span class=sp></span><span class=mut style="font-size:11px">Saved through <code>us</code>, not posted</span></div></div>
+ </div>
+ <div style="width:600px"><div class=lbl>Drop · reason empty → Drop disabled</div>
+  <div class=dr><div class=h><span class=chip>nit</span><span class=mono>src/app/booking/amend/weight-edit.component.ts:88</span><span class=skill>bmad-ponytail-review</span></div>
+   <div class=body>Rename <code>wt</code> to <code>grossWeightKg</code> so the unit is clear. Example: <code>wt = 22046</code> reads like LBS after the unit switch. @dev please rename. Owner: PR author.</div>
+   <div class=reason><label for=r1>Reason (required)</label><span class="in ph" id=r1>Why drop this draft?</span><span class="btn d sm dis">Drop</span><span class="btn sm">Cancel</span></div></div>
+  <div class=lbl style="margin-top:14px">Drop · reason typed → Drop enabled</div>
+  <div class=dr><div class=h><span class=chip>nit</span><span class=mono>src/app/booking/amend/weight-edit.component.ts:88</span><span class=skill>bmad-ponytail-review</span></div>
+   <div class=body>Rename <code>wt</code> to <code>grossWeightKg</code> so the unit is clear. Example: <code>wt = 22046</code> reads like LBS after the unit switch. @dev please rename. Owner: PR author.</div>
+   <div class=reason><label>Reason (required)</label><span class=in>already agreed with PO</span><span class="btn d sm">Drop</span><span class="btn sm">Cancel</span></div></div>
+ </div>
+</div>
+</section>
+
+<!-- =============================================================== 6 -->
+<section id=s6>
+<h2>6 · Polling back ON: "Missed while OFF" + Recheck per PR</h2>
+<p class=r>The banner is gone; the first poll after Turn on lists PRs updated while OFF (09:40–11:15). Nothing was listed while OFF. Recheck runs immediately. Spine: EXPERIENCE Component Patterns → Missed while OFF group; State Patterns → Polling OFF → ON; Flow 3.</p>
+<div class="win md"><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>DevHub — US Review</span></div>
+<div class=main>
+ <div class=bar><span class=ttl>US Review</span><span class=sw><b></b>Polling ON</span><span class=mut>Last poll just now · was OFF 09:40–11:15</span><span class=health>● Healthy</span><span class=sp></span><span class=fld style="width:200px">🔗 Paste PR link…</span><span class="btn p">+ Follow US</span></div>
+ <div class=frame style="min-height:360px">
+  <div class=list style="width:260px">
+   <div class=grp style="margin-top:2px">Followed <span class=n>2</span></div>
+   <div class=us><span class=k>OMPBLINK-40304</span><div class=cnt style="margin-top:6px"><span class="chip bl">4 drafts</span><span class="chip red">1 blocker</span></div></div>
+   <div class="us sel"><div style="display:flex;gap:6px;align-items:center"><span class=k>OMPBLINK-45331</span><span class=sp></span><span class=jira>IN DEVELOPMENT</span></div><div class=cnt style="margin-top:6px"><span class=chip>2 PRs</span><span class="chip red">1 missed</span></div></div>
+  </div>
+  <div class=det>
+   <div class=ush><span class=k>OMPBLINK-45331</span><span class=jira>IN DEVELOPMENT</span><span class=sp></span><span class=btn>↻ Sync PRs</span><span class="btn p">Review all new (0)</span><span class="btn d">Unfollow</span></div>
+   <div class=grp style="margin-top:4px">Missed while OFF <span class=n>1</span><span class=mut style="text-transform:none;font-weight:400;letter-spacing:0">updated 09:40–11:15, not reviewed</span></div>
+   <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-newblink-web-bff-service#918</span><span class=tt>feat(OMPBLINK-45331): hold on VGM mismatch</span><span class=sp></span><span class="chip red">Missed while polling OFF</span><span class=mut>2 new commits</span><span class="btn p sm">Recheck</span></div></div>
+   <div class=grp>Pull requests <span class=n>1</span></div>
+   <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-newblink-frontend#3790</span><span class=tt>feat(OMPBLINK-45331): hold banner on booking detail</span><span class=sp></span><span class="chip bl">2 drafts</span><span class=mut>reviewed @ 9d1e4aa</span></div></div>
+  </div>
+ </div>
+</div></div>
+</section>
+
+<!-- =============================================================== 7 -->
+<section id=s7>
+<h2>7 · Error states: Jira 401 banner, poster refused because stale</h2>
+<p class=r>Jira 401 sits in the banner slot with Retry and no secrets (no token, email or header). Post on a moved line: poster refuses, an inline error line appears, the card turns Stale with Post/Pending disabled. Spine: EXPERIENCE State Patterns → Jira 401, Poster refused (stale).</p>
+<div class=row2>
+ <div class="win sm"><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>DevHub — US Review</span></div>
+  <div class=bar><span class=ttl>US Review</span><span class=sw><b></b>Polling ON</span><span class=mut>Last poll 6 min ago</span><span class="health warn">● 1 warning</span><span class=sp></span><span class="btn p">+ Follow US</span></div>
+  <div class="banner err">⚠ <b>Jira returned 401.</b> Check Jira credentials, then Retry.<span class=sp></span><span class="btn sm">Retry</span></div>
+  <div style="padding:12px 16px" class=mut>Jira status badges show the last known value. GitHub polling, drafts, Post and Pending still work.</div>
+ </div>
+ <div style="width:500px"><div class=lbl>Poster refused (stale)</div>
+  <div class="dr stale"><div class=h><span class="chip or">major</span><span class=mono>src/app/booking/amend/weight-edit.component.html:58</span><span class=skill>bmad-ponytail-review</span><span class="chip or">⚠ Stale</span></div>
+   <div class=body>The Save button stays enabled while <code>form.pending</code> is true, so a double click sends two PUT requests. Example: booking revision goes 7 → 9 with identical data. @dev please bind <code>[disabled]="form.invalid || form.pending || saving"</code>.</div>
+   <div class=errline>Not posted: line 58 moved in 7f03b6d.</div>
+   <div class=stalebox>Line 58 changed in a new push (a1c9e2f → 7f03b6d). Re-check before posting.</div>
+   <div class=acts><span class="btn p sm">Recheck</span><span class="btn sm dis">Post</span><span class="btn sm dis">Pending</span><span class="btn w sm">⌘ Chat in Warp</span><span class="btn d sm">Drop</span></div></div>
+ </div>
+</div>
+</section>
+
+<!-- =============================================================== 8 -->
+<section id=s8>
+<h2>8 · PR belongs to 2 US + Related PR with "Add to US"</h2>
+<p class=r>bff#912 resolves to both OMPBLINK-40304 and OMPBLINK-45331: extra orange chip on the card and its drafts; reviewed for both. frontend#3781 mentions the key only in its body: "Add to US" (<code>us add-pr</code>) first, no Review until then. Spine: EXPERIENCE PR states → Belongs to 2 US, Related PR.</p>
+<div class="win md"><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>DevHub — US Review · OMPBLINK-40304</span></div>
+<div class=det style="padding:14px 18px">
+ <div class=pr><div class=h><span class=chev>⌄</span><span class=rp>om-newblink-web-bff-service#912</span><span class=tt>feat(OMPBLINK-40304): AmendCargoDto weight unit</span><span class=sp></span><span class="chip or" title="Also in OMPBLINK-45331">⚠ PR belongs to 2 US</span><span class="chip bl">1 draft</span><span class=mut>reviewed @ 5be04d1</span></div>
+  <div class=drafts>
+   <div class=dr><div class=h><span class="chip or">major</span><span class=mono>src/amend/dto/amend-cargo.dto.ts:24</span><span class=skill>spec-review</span><span class="chip or">⚠ PR belongs to 2 US</span><span class=mut style="font-size:11px">40304 + 45331</span></div>
+    <div class=body><code>weightUnit</code> is <code>@IsOptional()</code>, but OMPBLINK-40304 AC 3 needs it on every amend. Example: frontend#3775 sends <code>{ grossWeight: 22046 }</code> with no unit and the DTO passes validation. @dev please make it required with <code>@IsIn(['KG','LBS'])</code>. Owner: PR author.</div>
+    <div class=acts><span class="btn p sm">Post</span><span class="btn sm">Pending</span><span class="btn w sm">⌘ Chat in Warp</span><span class="btn sm">Edit</span><span class="btn d sm">Drop</span></div></div>
+  </div></div>
+ <div class=lbl style="margin-top:14px">Related PR · before Add to US</div>
+ <div class="pr rel"><div class=h><span class=chev>›</span><span class=rp>om-newblink-frontend#3781</span><span class=tt>fix: weight input mask (mentions OMPBLINK-40304 in body)</span><span class=sp></span><span class="chip pu">Related · key only in body</span><span class="btn p sm">Add to US</span></div></div>
+ <div class=lbl style="margin-top:10px">Same PR · after Add to US</div>
+ <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-newblink-frontend#3781</span><span class=tt>fix: weight input mask (mentions OMPBLINK-40304 in body)</span><span class=sp></span><span class=chip>Not reviewed</span><span class="btn p sm">Review</span></div></div>
+</div></div>
+</section>
+
+<!-- =============================================================== 9 -->
+<section id=s9>
+<h2>9 · Settings (⌘,) → Shortcuts: US Review section</h2>
+<p class=r>Same <code>SettingsView</code> form and <code>ShortcutRecorder</code> rows as Tabs and Tools; new section with ids <code>usreview.*</code>. Bare keys allowed only here; active only in the US Review tab when no text field is editing. "Post" shown mid-recording. Spine: EXPERIENCE Interaction Primitives → Shortcut registration.</p>
+<div class=set><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>Settings</span></div>
+<div class=body>
+ <div class=fs>Tabs (drag items in the sidebar to reorder)</div>
+ <div class=fg>
+  <div class=fr><span class=ic2>📝</span>Notes<span class=sp></span><span class=rec>⌘1</span><span class=x>ⓧ</span></div>
+  <div class=fr><span class=ic2>✓</span>Todos<span class=sp></span><span class=rec>⌘3</span><span class=x>ⓧ</span></div>
+  <div class=fr><span class=ic2>◎</span>US Review<span class=sp></span><span class=rec>⌘4</span><span class=x>ⓧ</span></div>
+  <div class=fr style="color:#8a8a90">… 6 more</div>
+ </div>
+ <div class=fs>US Review (in the tab, not while typing)</div>
+ <div class=fg>
+  <div class=fr><span class=ic2>↑</span>Previous draft<span class=sp></span><span class=rec>↑</span><span class=x>ⓧ</span></div>
+  <div class=fr><span class=ic2>↓</span>Next draft<span class=sp></span><span class=rec>↓</span><span class=x>ⓧ</span></div>
+  <div class=fr><span class=ic2>➤</span>Post<span class=sp></span><span class="rec on">Press keys…</span><span class=x>ⓧ</span></div>
+  <div class=fr><span class=ic2>⧗</span>Pending<span class=sp></span><span class=rec>G</span><span class=x>ⓧ</span></div>
+  <div class=fr><span class=ic2>⌘</span>Chat in Warp<span class=sp></span><span class=rec>C</span><span class=x>ⓧ</span></div>
+  <div class=fr><span class=ic2>✎</span>Edit<span class=sp></span><span class=rec>E</span><span class=x>ⓧ</span></div>
+  <div class=fr><span class=ic2>⌫</span>Drop (opens reason)<span class=sp></span><span class=rec>D</span><span class=x>ⓧ</span></div>
+ </div>
+ <div class=fs>Tools</div>
+ <div class=fg><div class=fr style="color:#8a8a90">… 9 tools</div></div>
+ <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><span class=btn>Number tabs by sidebar order</span><span class=btn>Reset shortcuts</span><span class=btn>Reset sidebar order</span></div>
+ <div class=cap>Click a shortcut, then press the new keys. Tabs and Tools need ⌘, ⌃ or ⌥; US Review keys can be single keys. Esc cancels, Delete clears. A clashing shortcut is taken from the other action.</div>
+</div></div>
+</section>
+
+<!-- =============================================================== 10 -->
+<section id=s10>
+<h2>10 · Empty state: "Nothing left to approve"</h2>
+<p class=r>Last draft decided; no runs active, so no Stop now. Not-yet-reviewed PRs would stay above the empty state; here all PRs are reviewed. Spine: EXPERIENCE State Patterns → Nothing left to approve; Flow 1 step 7.</p>
+<div class="win md"><div class=tb><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class=t>DevHub — US Review</span></div>
+<div class=main>
+ <div class=bar><span class=ttl>US Review</span><span class=sw><b></b>Polling ON</span><span class=mut>Last poll 1 min ago</span><span class=health>● Healthy</span><span class=sp></span><span class=fld style="width:200px">🔗 Paste PR link…</span><span class="btn p">+ Follow US</span></div>
+ <div class=frame style="min-height:380px">
+  <div class=list style="width:260px">
+   <div class=grp style="margin-top:2px">Followed <span class=n>2</span></div>
+   <div class="us sel"><div style="display:flex;gap:6px;align-items:center"><span class=k>OMPBLINK-40304</span><span class=sp></span><span class=jira>IN DEVELOPMENT</span></div><div class=cnt style="margin-top:6px"><span class=chip>3 PRs</span><span class="chip gr">0 drafts</span></div></div>
+   <div class=us><span class=k>OMPBLINK-45331</span><div class=cnt style="margin-top:6px"><span class=chip>2 PRs</span><span class="chip bl">2 drafts</span></div></div>
+  </div>
+  <div class=det>
+   <div class=ush><span class=k>OMPBLINK-40304</span><span class=jira>IN DEVELOPMENT</span><span class=mut>· synced just now</span><span class=sp></span><span class=btn>↻ Sync PRs</span><span class="btn p dis">Review all new (0)</span><span class="btn d">Unfollow</span></div>
+   <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-newblink-frontend#3775</span><span class=tt>feat(OMPBLINK-40304): weight edit form with unit switch</span><span class=sp></span><span class="chip gr">0 drafts</span><span class=mut>reviewed @ 7f03b6d</span></div></div>
+   <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-newblink-web-bff-service#912</span><span class=tt>feat(OMPBLINK-40304): AmendCargoDto weight unit</span><span class=sp></span><span class="chip gr">0 drafts</span><span class=mut>reviewed @ 5be04d1</span></div></div>
+   <div class=pr><div class=h><span class=chev>›</span><span class=rp>om-blk-qa-workspace#141</span><span class=tt>test(OMPBLINK-40304): weight amendment test spec</span><span class=sp></span><span class="chip gr">0 drafts</span><span class=mut>reviewed @ c42a7e0</span></div></div>
+   <div class=empty><div class=ok>✓</div><b>Nothing left to approve</b>All drafts for OMPBLINK-40304 are posted or dropped.</div>
+  </div>
+ </div>
+</div></div>
+</section>
