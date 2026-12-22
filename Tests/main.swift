@@ -363,8 +363,8 @@ func usReviewStore() {
         let store = USReviewStore(path: path)
         check(store.engineInstalled && store.lastError == nil && store.snapshot.us.count == 1, "usreview: store loads snapshot")
         let flaky = USReviewStore(path: bpath)
-        check(!flaky.engineInstalled && flaky.lastError != nil, "usreview: unreadable db surfaces error")
-        flaky.snapshot = store.snapshot; flaky.engineInstalled = true
+        check(flaky.engineInstalled && flaky.lastError != nil, "usreview: unreadable db counts as installed and surfaces error")
+        flaky.snapshot = store.snapshot
         flaky.reload()
         check(flaky.engineInstalled && flaky.snapshot.us.count == 1 && flaky.lastError != nil, "usreview: read error keeps previous snapshot")
     }

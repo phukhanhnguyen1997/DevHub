@@ -122,7 +122,7 @@ final class USReviewStore: ObservableObject {
         switch Self.read(path: path) {
         case .ok(let s): snapshot = s; engineInstalled = true; lastError = nil
         case .missing: snapshot = USSnapshot(); engineInstalled = false; lastError = nil
-        case .failed(let m): lastError = m   // keep the previous snapshot; a transient lock/read error must not look like "not installed"
+        case .failed(let m): engineInstalled = true; lastError = m   // db file exists but is unreadable, so it is installed; keep the previous snapshot; a transient lock/read error must not look like "not installed"
         }
     }
 
