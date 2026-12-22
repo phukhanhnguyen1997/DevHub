@@ -320,7 +320,8 @@ func usReviewStore() {
     check(USReviewLogic.prBadge(pr("s", "s", nil, nil), runs: [run("ok")], drafts: [draft("open"), draft("open"), draft("stale"), draft("posted")]) == .needsAction(2), "usreview: badge needsAction counts open only")
     check(USReviewLogic.prBadge(pr("s", "s", nil, nil), runs: [run("ok")], drafts: [draft("posted")]) == .reviewed, "usreview: badge reviewed")
     check(USReviewLogic.prBadge(pr("new", "s", nil, nil), runs: [run("ok")], drafts: []) == .waitingSettle, "usreview: badge waitingSettle when sha not reviewed")
-    check(USReviewLogic.draftActions(draft("stale")) == [.edit, .drop, .chat], "usreview: stale draft cannot post/pending")
+    check(USReviewLogic.draftActions(draft("stale")) == [.recheck, .drop, .chat], "usreview: stale draft offers only recheck/chat/drop")
+    check(USReviewLogic.draftActions(draft("open"), locked: true).isEmpty && USReviewLogic.draftActions(draft("stale"), locked: true).isEmpty, "usreview: chat lock disables all actions")
     check(USReviewLogic.draftActions(draft("open")).isSuperset(of: [.post, .pending]) && USReviewLogic.draftActions(draft("posted")).isEmpty, "usreview: open draft actions, decided draft none")
 
     let path = NSTemporaryDirectory() + "usr-\(UUID().uuidString).sqlite"
@@ -352,6 +353,21 @@ func usReviewStore() {
     check(snap?.us.first?.key == "OMP-1" && p?.number == 7 && p?.chatSession == "warp" && p?.missedAt == 9, "usreview: load joins prs via pr_us")
     check(snap?.runsByPR[1]?.first?.status == "running" && snap?.draftsByPR[1]?.first?.line == 4 && snap?.draftsByPR[1]?.first?.status == "stale", "usreview: load runs newest first and drafts by PR")
     check(snap?.proposalsByUS["OMP-1"]?.count == 1 && snap?.pollingOn == true && snap?.lastTick?.outcome == "error", "usreview: load open proposals, polling, last tick")
+    var broken: OpaquePointer?
+    let bpath = NSTemporaryDirectory() + "usr-broken-\(UUID().uuidString).sqlite"
+    defer { try? FileManager.default.removeItem(atPath: bpath) }
+    sqlite3_open(bpath, &broken)
+    sqlite3_exec(broken, "CREATE TABLE us (key TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, jira_status TEXT NOT NULL DEFAULT '', added_at REAL NOT NULL, stopped_at REAL, reopened_at REAL, dismissed_at REAL);", nil, nil, nil); sqlite3_close(broken)
+    if case .failed = USReviewStore.read(path: bpath) { check(true, "usreview: missing table is a failure, not a partial snapshot") } else { check(false, "usreview: missing table is a failure, not a partial snapshot") }
+    MainActor.assumeIsolated {
+        let store = USReviewStore(path: path)
+        check(store.engineInstalled && store.lastError == nil && store.snapshot.us.count == 1, "usreview: store loads snapshot")
+        let flaky = USReviewStore(path: bpath)
+        check(!flaky.engineInstalled && flaky.lastError != nil, "usreview: unreadable db surfaces error")
+        flaky.snapshot = store.snapshot; flaky.engineInstalled = true
+        flaky.reload()
+        check(flaky.engineInstalled && flaky.snapshot.us.count == 1 && flaky.lastError != nil, "usreview: read error keeps previous snapshot")
+    }
 }
 usReviewStore(); usReviewShortcuts(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()
 print(failures == 0 ? "ALL TESTS PASSED" : "\(failures) FAILED")

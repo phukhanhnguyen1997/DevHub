@@ -45,7 +45,13 @@ enum PRBadge: Equatable {
     case running, chatting, missed, needsAction(Int), reviewed, waitingSettle
 }
 
-enum DraftAction: Hashable { case post, pending, edit, drop, chat }
+enum DraftAction: Hashable { case post, pending, edit, drop, chat, recheck }
+
+enum USLoadResult {
+    case missing, failed(String), ok(USSnapshot)
+}
+
+struct USLoadError: Error { var message: String }
 
 struct USSnapshot {
     var us: [USRow] = []
@@ -78,11 +84,12 @@ enum USReviewLogic {
         return .waitingSettle
     }
 
-    /// Stale drafts target an old SHA, so they can't be posted; Drop stays available.
-    static func draftActions(_ draft: DraftRow) -> Set<DraftAction> {
+    /// `locked` = the PR is in a Warp chat session, which locks every action. Stale drafts only offer Recheck/Chat/Drop (Post and Pending are shown disabled by the UI).
+    static func draftActions(_ draft: DraftRow, locked: Bool = false) -> Set<DraftAction> {
+        if locked { return [] }
         switch draft.status {
         case "open": return [.post, .pending, .edit, .drop, .chat]
-        case "stale": return [.edit, .drop, .chat]
+        case "stale": return [.recheck, .drop, .chat]
         default: return []
         }
     }
@@ -92,6 +99,7 @@ enum USReviewLogic {
 final class USReviewStore: ObservableObject {
     @Published var snapshot = USSnapshot()
     @Published var engineInstalled = false
+    @Published var lastError: String?
 
     static let emptyMessage = "Engine not installed — run `us-review/bin/install.sh`"
     nonisolated static var defaultPath: String { Store.dir.appendingPathComponent("us-review.sqlite").path }
@@ -111,8 +119,11 @@ final class USReviewStore: ObservableObject {
 
     func reload() {
         arm()
-        if let s = Self.load(path: path) { snapshot = s; engineInstalled = true }
-        else { snapshot = USSnapshot(); engineInstalled = false }
+        switch Self.read(path: path) {
+        case .ok(let s): snapshot = s; engineInstalled = true; lastError = nil
+        case .missing: snapshot = USSnapshot(); engineInstalled = false; lastError = nil
+        case .failed(let m): lastError = m   // keep the previous snapshot; a transient lock/read error must not look like "not installed"
+        }
     }
 
     // Watch the db and its WAL (the engine writes mostly to the WAL); re-arm when a file is replaced or appears later.
@@ -162,21 +173,33 @@ final class USReviewStore: ObservableObject {
 
     // MARK: read-only loading
 
-    /// nil when the file is missing or can't be opened/read.
+    /// nil when the file is missing or can't be read.
     nonisolated static func load(path: String) -> USSnapshot? {
-        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        if case .ok(let s) = read(path: path) { return s }
+        return nil
+    }
+
+    nonisolated static func read(path: String) -> USLoadResult {
+        guard FileManager.default.fileExists(atPath: path) else { return .missing }
         var db: OpaquePointer?
-        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            let m = db.map { String(cString: sqlite3_errmsg($0)) } ?? "open failed"
+            sqlite3_close(db); return .failed(m)
+        }
         defer { sqlite3_close(db) }
+        do { return .ok(try snapshot(db)) } catch let e as USLoadError { return .failed(e.message) } catch { return .failed("\(error)") }
+    }
+
+    nonisolated private static func snapshot(_ db: OpaquePointer?) throws -> USSnapshot {
         sqlite3_busy_timeout(db, 2000)
         var s = USSnapshot()
-        guard let us = query(db, "SELECT key,title,state,jira_status,added_at,stopped_at,reopened_at,dismissed_at FROM us ORDER BY added_at DESC", { st in
+        let us = try query(db, "SELECT key,title,state,jira_status,added_at,stopped_at,reopened_at,dismissed_at FROM us ORDER BY added_at DESC", { st in
             USRow(key: txt(st, 0), title: txt(st, 1), state: txt(st, 2), jiraStatus: txt(st, 3), addedAt: sqlite3_column_double(st, 4),
                   stoppedAt: dbl(st, 5), reopenedAt: dbl(st, 6), dismissedAt: dbl(st, 7))
-        }) else { return nil }
+        })
         s.us = us
 
-        let prs = query(db, """
+        let prs = try query(db, """
             SELECT pu.us_key,p.id,p.repo,p.number,p.title,p.url,p.head_ref,p.head_sha,p.is_draft,p.state,p.last_push_at,p.reviewed_sha,p.chat_session,pu.link,pu.missed_at
             FROM pr_us pu JOIN prs p ON p.id = pu.pr_id ORDER BY p.last_push_at DESC
             """, { st in
@@ -184,17 +207,17 @@ final class USReviewStore: ObservableObject {
                                headRef: txt(st, 6), headSha: txt(st, 7), isDraft: sqlite3_column_int(st, 8) != 0, state: txt(st, 9),
                                lastPushAt: sqlite3_column_double(st, 10), reviewedSha: optTxt(st, 11), chatSession: optTxt(st, 12),
                                link: txt(st, 13), missedAt: dbl(st, 14)))
-        }) ?? []
+        })
         for (k, p) in prs { s.prsByUS[k, default: []].append(p) }
 
-        let runs = query(db, "SELECT id,us_key,pr_id,trigger,mode,head_sha,status,attempts,queued_at,started_at,finished_at,error FROM runs ORDER BY id DESC", { st in
+        let runs = try query(db, "SELECT id,us_key,pr_id,trigger,mode,head_sha,status,attempts,queued_at,started_at,finished_at,error FROM runs ORDER BY id DESC", { st in
             RunRow(id: sqlite3_column_int64(st, 0), usKey: txt(st, 1), prId: sqlite3_column_int64(st, 2), trigger: txt(st, 3), mode: txt(st, 4), headSha: txt(st, 5),
                    status: txt(st, 6), attempts: Int(sqlite3_column_int(st, 7)), queuedAt: sqlite3_column_double(st, 8),
                    startedAt: dbl(st, 9), finishedAt: dbl(st, 10), error: optTxt(st, 11))
-        }) ?? []
+        })
         for r in runs { s.runsByPR[r.prId, default: []].append(r) }
 
-        let drafts = query(db, """
+        let drafts = try query(db, """
             SELECT id,run_id,us_key,pr_id,kind,severity,path,line,line_text,body,skill,head_sha,status,edited,updated_after_chat,github_url,created_at
             FROM drafts ORDER BY id
             """, { st in
@@ -203,27 +226,29 @@ final class USReviewStore: ObservableObject {
                      lineText: optTxt(st, 8), body: txt(st, 9), skill: txt(st, 10), headSha: txt(st, 11), status: txt(st, 12),
                      edited: sqlite3_column_int(st, 13) != 0, updatedAfterChat: sqlite3_column_int(st, 14) != 0, githubUrl: optTxt(st, 15),
                      createdAt: sqlite3_column_double(st, 16))
-        }) ?? []
+        })
         for d in drafts { s.draftsByPR[d.prId, default: []].append(d) }
 
-        let props = query(db, "SELECT id,us_key,section,text,status,created_at FROM proposals WHERE status='open' ORDER BY id", { st in
+        let props = try query(db, "SELECT id,us_key,section,text,status,created_at FROM proposals WHERE status='open' ORDER BY id", { st in
             ProposalRow(id: sqlite3_column_int64(st, 0), usKey: txt(st, 1), section: txt(st, 2), text: txt(st, 3), status: txt(st, 4), createdAt: sqlite3_column_double(st, 5))
-        }) ?? []
+        })
         for p in props { s.proposalsByUS[p.usKey, default: []].append(p) }
 
-        s.pollingOn = query(db, "SELECT value FROM kv WHERE key='polling'", { txt($0, 0) })?.first == "on"
-        s.lastTick = query(db, "SELECT at,outcome,prs_seen,enqueued,error FROM tick_log ORDER BY id DESC LIMIT 1", { st in
+        s.pollingOn = try query(db, "SELECT value FROM kv WHERE key='polling'", { txt($0, 0) }).first == "on"
+        s.lastTick = try query(db, "SELECT at,outcome,prs_seen,enqueued,error FROM tick_log ORDER BY id DESC LIMIT 1", { st in
             TickRow(at: sqlite3_column_double(st, 0), outcome: txt(st, 1), prsSeen: Int(sqlite3_column_int(st, 2)), enqueued: Int(sqlite3_column_int(st, 3)), error: optTxt(st, 4))
-        })?.first
+        }).first
         return s
     }
 
-    nonisolated private static func query<T>(_ db: OpaquePointer?, _ sql: String, _ row: (OpaquePointer?) -> T) -> [T]? {
+    nonisolated private static func query<T>(_ db: OpaquePointer?, _ sql: String, _ row: (OpaquePointer?) -> T) throws -> [T] {
         var st: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { throw USLoadError(message: String(cString: sqlite3_errmsg(db))) }
         defer { sqlite3_finalize(st) }
         var out: [T] = []
-        while sqlite3_step(st) == SQLITE_ROW { out.append(row(st)) }
+        var rc = sqlite3_step(st)
+        while rc == SQLITE_ROW { out.append(row(st)); rc = sqlite3_step(st) }
+        guard rc == SQLITE_DONE else { throw USLoadError(message: String(cString: sqlite3_errmsg(db))) }
         return out
     }
 
