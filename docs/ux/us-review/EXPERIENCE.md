@@ -14,7 +14,7 @@ Desktop macOS only, light appearance only (a deliberate choice, not a gap). A ne
 
 Single user (Khanh), personal internal tool, but every posted comment goes to GitHub under his name. That is why the tab is a decision surface: the engine (`us-review` repo, `us` CLI) reviews and drafts; this tab shows state and sends Khanh's decisions back through the CLI. Engine behaviour (matching, routing, settle window, stop rules) is defined in the source design doc and is not restated here.
 
-UI labels are English. GitHub comment bodies are English.
+UI labels are Vietnamese (Khanh finds an all-English tab tiring). Technical terms stay English: US, PR, draft, Post, Pending, Recheck, Review, Sync, polling (Polling ON/OFF), Chat in Warp, End chat, skill, dossier, run, severity names, SHAs, repo names, Jira keys, `path:line`. GitHub comment bodies are English; each draft also carries a Vietnamese copy for reading (see Draft card).
 
 Composition reference: [`mockups/directions-A.html`](mockups/directions-A.html), direction **A · Two-pane** and its state variant (B and C remain in the file for history; only A was chosen). The remaining surfaces are in [`mockups/key-screens.html`](mockups/key-screens.html) (screens 1–10), signed off by Khanh on 2026-12-21. The "🔒 Chatting in Warp" state is spine-only.
 
@@ -37,7 +37,7 @@ Modal depth is one: only the Health sheet and the "which US?" picker for an unre
 
 ## Voice and Tone
 
-Microcopy. Brand posture lives in `DESIGN.md`.
+Microcopy. Brand posture lives in `DESIGN.md`. The UI speaks Vietnamese with the English terms listed above; the English examples below show the intent, the shipped strings are their Vietnamese versions (e.g. "Không còn gì cần duyệt", "Polling đang OFF. Push và PR mới sẽ không được nhận.", "Lý do (bắt buộc)", "🔒 Đang chat trong Warp"). Vietnamese has no plural: "1 draft", "4 draft". Engine stderr cannot be translated, so failures show "Lỗi: " + the raw engine line; exit 3 shows "Dòng đã dịch chuyển — draft bị đánh dấu cũ".
 
 | Do | Don't |
 |---|---|
@@ -65,7 +65,7 @@ Behavioural rules. Visual specs live in `DESIGN.md.Components`.
 | US header | **Sync PRs** fetches all currently open PRs of the US (not only since the last cursor) and lists them with states; it never starts a review. **Review all new (n)** starts reviews for every PR in "Not reviewed" or "New push since review", immediately. **Unfollow** calls `us stop <KEY>`. |
 | Proposals section | One row per pending proposal (dossier update). **Approve** → `us approve <id>`; **Reject** → `us reject <id>`. Only approved proposals change the dossier. Hidden when empty. |
 | PR card | Click the chevron or title to expand/collapse its drafts. Exactly one state chip, chosen from the PR states below. Review / Recheck buttons run immediately (they bypass the settle window). |
-| Draft card | Body clamps to 3 lines; "Show more" expands in place ("Show less" collapses). Actions below. Card disappears from the list once posted, sent to pending, or dropped (live reload). |
+| Draft card | Shows the Vietnamese copy (`drafts.body_vi`) by default; a "Xem bản EN" / "Xem bản VI" link per draft switches to the English body that gets posted. No Vietnamese copy (older engine db, or cleared by an edit) → English body plus a grey "Chưa có bản VI" pill, no toggle. Body clamps to 3 lines; "Xem thêm" expands in place ("Thu gọn" collapses). Inline Edit always edits the English body ("Sửa bản EN, bản này sẽ post lên GitHub"). Actions below. Card disappears from the list once posted, sent to pending, or dropped (live reload). |
 | Health sheet | Read-only except per-row Retry (failed) and ■ Stop (stuck). Lists failed runs, stuck runs, and edit/drop rate per skill. No daily run counts and no per-US budget anywhere. |
 | Missed while OFF group | Appears only after Polling turns ON or after **Sync PRs** (the engine makes no GitHub calls while OFF, so nothing can be listed during OFF). Lists PRs of the US updated while OFF, each with **Recheck** (`us recheck <PR-url>`). The banner while OFF never shows a missed count. |
 
@@ -128,7 +128,7 @@ Behavioural. Contrast values live in `DESIGN.md.Colors`.
 
 - Every status is text, never colour alone (pills and chips carry their word).
 - Every control is a native SwiftUI control with an accessibility label that includes context, e.g. "Post draft, blocker, weight-edit.component.ts line 142".
-- "Show more" / "Show less" toggles are reachable by keyboard and announce expanded state.
+- "Xem thêm" / "Thu gọn" toggles are reachable by keyboard and announce expanded state.
 - Drop's required reason field is labelled and focused when it appears.
 - Running spinners have an accessibility value ("Running spec-review").
 - Notification deep-link lands focus on the expanded PR card.

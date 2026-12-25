@@ -30,6 +30,7 @@ struct DraftRow: Equatable, Identifiable {
     var path: String?, line: Int?, lineText: String?, body: String, skill: String, headSha: String
     var status: String, edited: Bool, updatedAfterChat: Bool, githubUrl: String?
     var createdAt: Double
+    var bodyVi: String? = nil   // Vietnamese copy (engine schema v2); `body` is the English text that gets posted
 }
 
 struct ProposalRow: Equatable, Identifiable {
@@ -168,7 +169,7 @@ final class USReviewStore: ObservableObject {
     private var healthFingerprint: String?
     private let refreshesHealth: Bool
 
-    static let emptyMessage = "Engine not installed — run `us-review/bin/install.sh`"
+    static let emptyMessage = "Chưa cài engine — chạy `us-review/bin/install.sh`"
     nonisolated static var defaultPath: String { Store.dir.appendingPathComponent("us-review.sqlite").path }
 
     private let path: String
@@ -207,10 +208,10 @@ final class USReviewStore: ObservableObject {
         let label = USReviewLogic.prLabel(pr)
         let info = ["us": run.usKey, "pr": label]
         if run.status == "failed" {
-            notify("Review failed", "\(run.usKey) · \(label)", info)
+            notify("Review thất bại", "\(run.usKey) · \(label)", info)
         } else {
             let k = s.draftsByPR[run.prId]?.filter { $0.runId == run.id }.count ?? 0
-            notify("\(run.usKey) · \(label)", "\(k) drafts", info)
+            notify("\(run.usKey) · \(label)", "\(k) draft", info)
         }
     }
 
@@ -353,15 +354,17 @@ final class USReviewStore: ObservableObject {
         })
         for r in runs { s.runsByPR[r.prId, default: []].append(r) }
 
+        // body_vi arrived in engine schema v2; an older db has no such column, so read NULL instead of failing.
+        let hasVi = ((try? query(db, "SELECT 1 FROM pragma_table_info('drafts') WHERE name='body_vi'", { _ in true })) ?? []).isEmpty == false
         let drafts = try query(db, """
-            SELECT id,run_id,us_key,pr_id,kind,severity,path,line,line_text,body,skill,head_sha,status,edited,updated_after_chat,github_url,created_at
+            SELECT id,run_id,us_key,pr_id,kind,severity,path,line,line_text,body,skill,head_sha,status,edited,updated_after_chat,github_url,created_at,\(hasVi ? "body_vi" : "NULL")
             FROM drafts ORDER BY id
             """, { st in
             DraftRow(id: sqlite3_column_int64(st, 0), runId: sqlite3_column_int64(st, 1), usKey: txt(st, 2), prId: sqlite3_column_int64(st, 3), kind: txt(st, 4),
                      severity: txt(st, 5), path: optTxt(st, 6), line: sqlite3_column_type(st, 7) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(st, 7)),
                      lineText: optTxt(st, 8), body: txt(st, 9), skill: txt(st, 10), headSha: txt(st, 11), status: txt(st, 12),
                      edited: sqlite3_column_int(st, 13) != 0, updatedAfterChat: sqlite3_column_int(st, 14) != 0, githubUrl: optTxt(st, 15),
-                     createdAt: sqlite3_column_double(st, 16))
+                     createdAt: sqlite3_column_double(st, 16), bodyVi: optTxt(st, 17))
         })
         for d in drafts { s.draftsByPR[d.prId, default: []].append(d) }
 

@@ -366,6 +366,16 @@ func usReviewStore() {
     check(snap?.us.first?.key == "OMP-1" && p?.number == 7 && p?.chatSession == "warp" && p?.missedAt == 9, "usreview: load joins prs via pr_us")
     check(snap?.runsByPR[1]?.first?.status == "running" && snap?.draftsByPR[1]?.first?.line == 4 && snap?.draftsByPR[1]?.first?.status == "stale", "usreview: load runs newest first and drafts by PR")
     check(snap?.proposalsByUS["OMP-1"]?.count == 1 && snap?.pollingOn == true && snap?.lastTick?.outcome == "error", "usreview: load open proposals, polling, last tick")
+    check(snap != nil && snap?.draftsByPR[1]?.first?.bodyVi == nil, "usreview: v1 db without drafts.body_vi loads, bodyVi nil")
+    let v2path = NSTemporaryDirectory() + "usr-v2-\(UUID().uuidString).sqlite"
+    defer { try? FileManager.default.removeItem(atPath: v2path) }
+    var v2: OpaquePointer?
+    sqlite3_open(v2path, &v2)
+    sqlite3_exec(v2, ddl + "ALTER TABLE drafts ADD COLUMN body_vi TEXT; PRAGMA user_version=2; UPDATE drafts SET body_vi='bản VI';", nil, nil, nil); sqlite3_close(v2)
+    let v2snap = USReviewStore.load(path: v2path)
+    check(v2snap?.draftsByPR[1]?.first?.bodyVi == "bản VI" && v2snap?.draftsByPR[1]?.first?.body == "body", "usreview: v2 db reads drafts.body_vi next to the EN body")
+    let viDraft = { (vi: String?) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "en", skill: "", headSha: "s", status: "open", edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0, bodyVi: vi) }
+    check(USReviewNav.viBody(viDraft("vi")) == "vi" && USReviewNav.viBody(viDraft(nil)) == nil && USReviewNav.viBody(viDraft(" \n")) == nil, "usreview view: blank or missing VI copy falls back to EN")
     let wpath = NSTemporaryDirectory() + "usr-wal-\(UUID().uuidString).sqlite"
     defer { for x in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: wpath + x) } }
     try? FileManager.default.copyItem(atPath: path, toPath: wpath)
@@ -404,12 +414,12 @@ func usReviewStore() {
         sqlite3_open(path, &w)
         sqlite3_exec(w, "UPDATE runs SET status='ok' WHERE id=2; INSERT INTO drafts (run_id,us_key,pr_id,kind,severity,body,skill,head_sha,status,created_at) VALUES (2,'OMP-1',1,'comment','minor','b','s','abc','open',4),(2,'OMP-1',1,'comment','minor','c','s','abc','open',4);", nil, nil, nil)
         watched.reload()
-        check(posted.count == 1 && posted[0].0 == "OMP-1 · r#7" && posted[0].1 == "2 drafts" && posted[0].2["pr"] == "r#7" && posted[0].2["us"] == "OMP-1", "usreview notify: run turning ok posts '<US> · <repo>#<n>' with its draft count and pr target")
+        check(posted.count == 1 && posted[0].0 == "OMP-1 · r#7" && posted[0].1 == "2 draft" && posted[0].2["pr"] == "r#7" && posted[0].2["us"] == "OMP-1", "usreview notify: run turning ok posts '<US> · <repo>#<n>' with its draft count and pr target")
         watched.reload()
         check(posted.count == 1, "usreview notify: an unchanged reload does not repeat")
         sqlite3_exec(w, "UPDATE runs SET status='failed' WHERE id=2;", nil, nil, nil); sqlite3_close(w)
         watched.reload()
-        check(posted.count == 2 && posted[1].0 == "Review failed" && posted[1].1 == "OMP-1 · r#7", "usreview notify: run turning failed posts 'Review failed'")
+        check(posted.count == 2 && posted[1].0 == "Review thất bại" && posted[1].1 == "OMP-1 · r#7", "usreview notify: run turning failed posts 'Review thất bại'")
         check(USReviewLogic.openDraftCount(watched.snapshot) == 2, "usreview badge: counts open drafts of active US, not stale ones")
     }
 }
@@ -481,9 +491,9 @@ func usReviewCLI() {
     ]
     for (a, want) in cases { check(USReviewCLI.argv(for: a) == want, "uscli argv: \(want.joined(separator: " "))") }
     check(USReviewCLI.bannerMessage(code: 0, stderr: "") == nil, "uscli banner: success has none")
-    check(USReviewCLI.bannerMessage(code: 3, stderr: "draft 7 is stale") == "Line moved — draft marked stale", "uscli banner: exit 3 is stale")
-    check(USReviewCLI.bannerMessage(code: 1, stderr: "warn\nOMPBLINK-9: not followed\n\n") == "OMPBLINK-9: not followed", "uscli banner: last stderr line")
-    check(USReviewCLI.bannerMessage(code: 2, stderr: " \n") == "us exited with code 2", "uscli banner: empty stderr fallback")
+    check(USReviewCLI.bannerMessage(code: 3, stderr: "draft 7 is stale") == "Dòng đã dịch chuyển — draft bị đánh dấu cũ", "uscli banner: exit 3 is stale")
+    check(USReviewCLI.bannerMessage(code: 1, stderr: "warn\nOMPBLINK-9: not followed\n\n") == "Lỗi: OMPBLINK-9: not followed", "uscli banner: last stderr line behind a Vietnamese prefix")
+    check(USReviewCLI.bannerMessage(code: 2, stderr: " \n") == "Lỗi: us thoát với mã 2", "uscli banner: empty stderr fallback")
     let dir = NSTemporaryDirectory() + "uscli-\(UUID().uuidString)"
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     let fake = dir + "/us"
@@ -508,7 +518,7 @@ func usReviewCLI() {
     let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()))?.filter { $0.hasPrefix("us-draft-4-") } ?? []
     check(leftovers.isEmpty, "uscli edit: temp file removed")
     check(r3.code == 127, "uscli run: missing executable is 127")
-    check(r4.code == 124 && r4.stderr.contains("timed out") && Date().timeIntervalSince(t0) < 10, "uscli run: hung us is terminated with a timeout result")
+    check(r4.code == 124 && r4.stderr.contains("quá thời gian") && Date().timeIntervalSince(t0) < 10, "uscli run: hung us is terminated with a timeout result")
     try? FileManager.default.removeItem(atPath: dir)
 }
 usReviewView(); usReviewHealth(); usReviewStore(); usReviewShortcuts(); usReviewCLI(); skillWiki(); skillStats(); todoPalette(); todoBridge(); sidebarBadge(); cronNL(); noteLinks(); dueDates(); ptyPassword(); hexAndSearch(); userPath(); liveEditor(); sqlFormat(); csvAndInsert(); jsonToTypeScript(); objectId(); timestamp()

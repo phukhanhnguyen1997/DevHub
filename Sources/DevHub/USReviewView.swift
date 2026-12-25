@@ -29,6 +29,12 @@ enum USReviewNav {
         return ids[min(max(i + delta, 0), ids.count - 1)]
     }
 
+    /// The Vietnamese copy to show by default; nil when the engine has none (v1 db, or cleared by an edit).
+    static func viBody(_ d: DraftRow) -> String? {
+        guard let v = d.bodyVi, !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return v
+    }
+
     static func canDrop(_ reason: String) -> Bool { !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Save (edit) / Drop of an already-open area: needs text, and the action must still be allowed (not chat-locked, not stale for edit).
@@ -146,6 +152,7 @@ struct USReviewView: View {
     @State private var editing: [Int64: String] = [:]
     @State private var dropping: [Int64: String] = [:]
     @State private var showMore: Set<Int64> = []
+    @State private var showEN: Set<Int64> = []
     @State private var fullHeight: [Int64: CGFloat] = [:]
     @State private var clampedHeight: [Int64: CGFloat] = [:]
     @State private var syncedAt: [String: Date] = [:]
@@ -172,7 +179,7 @@ struct USReviewView: View {
                 }
             } else {
                 VStack(spacing: 6) {
-                    Text("US Review engine not found").font(.system(size: 15, weight: .bold)).foregroundStyle(UST.ink)
+                    Text("Không tìm thấy engine US Review").font(.system(size: 15, weight: .bold)).foregroundStyle(UST.ink)
                     Text(USReviewStore.emptyMessage).font(.system(size: 12)).foregroundStyle(UST.muted)
                     Text(USReviewStore.defaultPath).font(.system(size: 11, design: .monospaced)).foregroundStyle(UST.muted).textSelection(.enabled)
                 }
@@ -218,15 +225,15 @@ struct USReviewView: View {
             .disabled(!store.engineInstalled || busy.contains("polling"))
             .accessibilityLabel("Polling")
             if activeRuns > 0 {
-                Button("■ Stop now (\(activeRuns))") { perform("stopAll", [.stopRuns(pr: nil)]) }
+                Button("■ Dừng ngay (\(activeRuns))") { perform("stopAll", [.stopRuns(pr: nil)]) }
                     .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains("stopAll"))
-                    .accessibilityLabel("Stop all \(activeRuns) active runs")
+                    .accessibilityLabel("Dừng tất cả \(activeRuns) run đang chạy")
             }
             if let t = snap.lastTick {
-                Text("Last poll \(relative(t.at))").font(.system(size: 12)).foregroundStyle(UST.muted)
+                Text("Lần poll cuối \(relative(t.at))").font(.system(size: 12)).foregroundStyle(UST.muted)
             }
             Button { showHealth = true } label: { healthChip }
-                .buttonStyle(.plain).disabled(!store.engineInstalled).accessibilityLabel("Open run health")
+                .buttonStyle(.plain).disabled(!store.engineInstalled).accessibilityLabel("Mở tình trạng run")
             Spacer()
         }
         .padding(.vertical, 9).padding(.horizontal, 14)
@@ -236,30 +243,30 @@ struct USReviewView: View {
 
     @ViewBuilder private var healthChip: some View {
         if let h = store.health {
-            if h.warnings == 0 { USPill(text: "● Healthy", ink: UST.green, bg: UST.greenBg) }
-            else { USPill(text: "● \(h.warnings) warning\(h.warnings == 1 ? "" : "s")", ink: UST.orange, bg: UST.orangeBg) }
+            if h.warnings == 0 { USPill(text: "● Ổn định", ink: UST.green, bg: UST.greenBg) }
+            else { USPill(text: "● \(h.warnings) cảnh báo", ink: UST.orange, bg: UST.orangeBg) }
         } else {
-            USPill(text: "● Health", ink: UST.gray, bg: UST.grayBg)
+            USPill(text: "● Tình trạng", ink: UST.gray, bg: UST.grayBg)
         }
     }
 
     @ViewBuilder private var banners: some View {
         if let e = store.lastError {
-            banner("Can't read the US Review database: \(e)", error: true)
+            banner("Không đọc được database US Review: \(e)", error: true)
         }
         if store.engineInstalled && !snap.pollingOn {
             HStack(spacing: 8) {
                 Text("⏸").accessibilityHidden(true)
-                Text("\(Text("Polling is OFF.").bold()) New pushes and PRs are not picked up.").font(.system(size: 12.5))
+                Text("\(Text("Polling đang OFF.").bold()) Push và PR mới sẽ không được nhận.").font(.system(size: 12.5))
                 Spacer()
-                Button("Turn on") { perform("polling", [.polling(on: true)]) }
+                Button("Bật") { perform("polling", [.polling(on: true)]) }
                     .buttonStyle(USButtonStyle(kind: .primary)).disabled(busy.contains("polling"))
             }
             .foregroundStyle(UST.ink).padding(.vertical, 7).padding(.horizontal, 14)
             .background(UST.bannerBg).overlay(alignment: .bottom) { Rectangle().fill(UST.bannerBorder).frame(height: 1) }
         }
         if let t = snap.lastTick, t.outcome == "error", snap.pollingOn {
-            banner("Last poll failed: \(t.error ?? "unknown error"). It retries on the next poll.", error: true)
+            banner("Lần poll cuối bị lỗi: \(t.error ?? "lỗi không rõ"). Sẽ thử lại ở lần poll sau.", error: true)
         }
         ForEach(["polling", "stopAll"], id: \.self) { k in
             if let e = errors[k] { banner(e, error: true) { errors[k] = nil } }
@@ -271,7 +278,7 @@ struct USReviewView: View {
             Text(text).font(.system(size: 12.5)).foregroundStyle(error ? UST.red : UST.ink).lineLimit(2)
             Spacer()
             if let onClose {
-                Button(action: onClose) { Image(systemName: "xmark") }.buttonStyle(.borderless).accessibilityLabel("Dismiss message")
+                Button(action: onClose) { Image(systemName: "xmark") }.buttonStyle(.borderless).accessibilityLabel("Đóng thông báo")
             }
         }
         .padding(.vertical, 7).padding(.horizontal, 14)
@@ -285,34 +292,34 @@ struct USReviewView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 inputField("OMPBLINK-…", text: $followKey, field: .follow, onSubmit: follow)
-                Button("+ Follow US", action: follow).buttonStyle(USButtonStyle(kind: .primary))
+                Button("+ Theo dõi US", action: follow).buttonStyle(USButtonStyle(kind: .primary))
                     .disabled(followKey.trimmingCharacters(in: .whitespaces).isEmpty || busy.contains("follow"))
             }
             errorLine("follow")
             HStack(spacing: 6) {
-                inputField("🔗 Paste PR link…", text: $pasteURL, field: .paste, onSubmit: pasteLink)
-                Button("Open", action: pasteLink).buttonStyle(USButtonStyle())
+                inputField("🔗 Dán link PR…", text: $pasteURL, field: .paste, onSubmit: pasteLink)
+                Button("Mở", action: pasteLink).buttonStyle(USButtonStyle())
                     .disabled(pasteURL.trimmingCharacters(in: .whitespaces).isEmpty || busy.contains("paste"))
             }
             errorLine("paste")
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     let g = store.groups
-                    groupLabel("FOLLOWED \(g.active.count)")
+                    groupLabel("ĐANG THEO DÕI \(g.active.count)")
                     if g.active.isEmpty {
-                        Text("Follow a US by its Jira key above.").font(.system(size: 12)).foregroundStyle(UST.muted)
+                        Text("Nhập Jira key ở trên để theo dõi một US.").font(.system(size: 12)).foregroundStyle(UST.muted)
                     }
                     ForEach(g.active) { usRow($0) }
                     if !g.stopped.isEmpty {
                         Button { showStopped.toggle() } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: showStopped ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .bold))
-                                groupLabel("STOPPED \(g.stopped.count)")
+                                groupLabel("ĐÃ DỪNG \(g.stopped.count)")
                             }
                             .foregroundStyle(UST.muted).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).padding(.top, 6)
-                        .accessibilityLabel("Stopped US, \(g.stopped.count)").accessibilityValue(showStopped ? "expanded" : "collapsed")
+                        .accessibilityLabel("US đã dừng, \(g.stopped.count)").accessibilityValue(showStopped ? "đang mở rộng" : "đang thu gọn")
                         if showStopped { ForEach(g.stopped) { stoppedRow($0) } }
                     }
                 }
@@ -357,12 +364,12 @@ struct USReviewView: View {
             }
             if !us.title.isEmpty { Text(us.title).font(.system(size: 12)).foregroundStyle(UST.ink2).lineLimit(2) }
             USFlow(spacing: 5) {
-                USPill(text: "\(prs.count) PR\(prs.count == 1 ? "" : "s")", ink: UST.gray, bg: UST.grayBg)
-                if !open.isEmpty { USPill(text: "\(open.count) draft\(open.count == 1 ? "" : "s")", ink: UST.blue, bg: UST.blueBg) }
-                else if !prs.isEmpty { USPill(text: "0 drafts", ink: UST.green, bg: UST.greenBg) }
+                USPill(text: "\(prs.count) PR", ink: UST.gray, bg: UST.grayBg)
+                if !open.isEmpty { USPill(text: "\(open.count) draft", ink: UST.blue, bg: UST.blueBg) }
+                else if !prs.isEmpty { USPill(text: "0 draft", ink: UST.green, bg: UST.greenBg) }
                 if blockers > 0 { USPill(text: "\(blockers) blocker", ink: UST.red, bg: UST.redBg) }
-                if changed > 0 { USPill(text: "\(changed) changed", ink: UST.orange, bg: UST.orangeBg) }
-                if missed > 0 { USPill(text: "\(missed) missed", ink: UST.red, bg: UST.redBg) }
+                if changed > 0 { USPill(text: "\(changed) có push mới", ink: UST.orange, bg: UST.orangeBg) }
+                if missed > 0 { USPill(text: "\(missed) bị lỡ", ink: UST.red, bg: UST.redBg) }
             }
         }
         .padding(.vertical, 10).padding(.horizontal, 12)
@@ -382,14 +389,14 @@ struct USReviewView: View {
                 jiraBadge(us.jiraStatus)
             }
             if !us.title.isEmpty { Text(us.title).font(.system(size: 12)).foregroundStyle(UST.muted).lineLimit(1) }
-            Text(us.state == "auto-stopped" ? "Auto-stopped · \(us.jiraStatus)" : "Unfollowed").font(.system(size: 12)).foregroundStyle(UST.muted)
+            Text(us.state == "auto-stopped" ? "Tự dừng · \(us.jiraStatus)" : "Đã bỏ theo dõi").font(.system(size: 12)).foregroundStyle(UST.muted)
             if us.reopenedAt != nil && us.dismissedAt == nil {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Reopened → Follow again?").font(.system(size: 12, weight: .semibold)).foregroundStyle(UST.orangeStrong)
+                    Text("Đã mở lại → Theo dõi lại?").font(.system(size: 12, weight: .semibold)).foregroundStyle(UST.orangeStrong)
                     HStack(spacing: 6) {
-                    Button("Follow again") { perform("us-\(us.key)", [.follow(key: us.key)]) { selectedUS = us.key } }
+                    Button("Theo dõi lại") { perform("us-\(us.key)", [.follow(key: us.key)]) { selectedUS = us.key } }
                         .buttonStyle(USButtonStyle(kind: .primary))
-                    Button("Dismiss") { perform("us-\(us.key)", [.dismissReopen(key: us.key)]) }.buttonStyle(USButtonStyle())
+                    Button("Bỏ qua") { perform("us-\(us.key)", [.dismissReopen(key: us.key)]) }.buttonStyle(USButtonStyle())
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -416,7 +423,7 @@ struct USReviewView: View {
                 }
             }
         } else {
-            Text("Follow a US by its Jira key to start.").font(.system(size: 12)).foregroundStyle(UST.muted)
+            Text("Theo dõi một US bằng Jira key để bắt đầu.").font(.system(size: 12)).foregroundStyle(UST.muted)
         }
     }
 
@@ -430,18 +437,18 @@ struct USReviewView: View {
             usHeader(us, prs: missed + main)
             proposals(us.key)
             if !missed.isEmpty {
-                groupLabel("MISSED WHILE OFF \(missed.count)").padding(.top, 4)
+                groupLabel("BỊ LỠ KHI OFF \(missed.count)").padding(.top, 4)
                 ForEach(missed) { prCard($0, us: us) }
             }
-            if !main.isEmpty && !missed.isEmpty { groupLabel("PULL REQUESTS \(main.count)").padding(.top, 4) }
+            if !main.isEmpty && !missed.isEmpty { groupLabel("PR \(main.count)").padding(.top, 4) }
             ForEach(main) { prCard($0, us: us) }
             if all.isEmpty {
-                Text("No PRs yet. Press ↻ Sync PRs to list the open PRs of \(us.key).").font(.system(size: 12)).foregroundStyle(UST.muted)
+                Text("Chưa có PR. Bấm ↻ Sync PR để liệt kê các PR đang mở của \(us.key).").font(.system(size: 12)).foregroundStyle(UST.muted)
             } else if waiting.isEmpty && !(missed + main).isEmpty {
                 nothingLeft(us.key)
             }
             if !related.isEmpty {
-                groupLabel("RELATED PRS \(related.count)").padding(.top, 4)
+                groupLabel("PR LIÊN QUAN \(related.count)").padding(.top, 4)
                 ForEach(related) { relatedCard($0, us: us) }
             }
         }
@@ -454,20 +461,20 @@ struct USReviewView: View {
             HStack(spacing: 8) {
                 Text(us.key).font(.system(size: 17, weight: .bold)).foregroundStyle(UST.ink)
                 jiraBadge(us.jiraStatus)
-                if let at = syncedAt[us.key] { Text("· synced \(relative(at.timeIntervalSince1970))").font(.system(size: 12)).foregroundStyle(UST.muted) }
+                if let at = syncedAt[us.key] { Text("· đã sync \(relative(at.timeIntervalSince1970))").font(.system(size: 12)).foregroundStyle(UST.muted) }
                 Spacer()
                 Button { perform("sync-\(us.key)", [.sync(key: us.key)]) { syncedAt[us.key] = Date() } } label: {
                     HStack(spacing: 4) {
                         if syncing { ProgressView().controlSize(.mini) }
-                        Text("↻ Sync PRs")
+                        Text("↻ Sync PR")
                     }
                 }
                 .buttonStyle(USButtonStyle()).disabled(syncing)
-                Button("Review all new (\(targets.count))") {
+                Button("Review tất cả PR mới (\(targets.count))") {
                     perform("us-\(us.key)", targets.map { .review(target: $0.url, usKey: us.key) })
                 }
                 .buttonStyle(USButtonStyle(kind: .primary)).disabled(targets.isEmpty || busy.contains("us-\(us.key)"))
-                Button("Unfollow") { perform("us-\(us.key)", [.unfollow(key: us.key)]) }
+                Button("Bỏ theo dõi") { perform("us-\(us.key)", [.unfollow(key: us.key)]) }
                     .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains("us-\(us.key)"))
             }
             if !us.title.isEmpty { Text(us.title).font(.system(size: 12)).foregroundStyle(UST.ink2) }
@@ -479,15 +486,15 @@ struct USReviewView: View {
     @ViewBuilder private func proposals(_ key: String) -> some View {
         let items = snap.proposalsByUS[key] ?? []
         if !items.isEmpty {
-            groupLabel("PROPOSALS \(items.count)").padding(.top, 4)
+            groupLabel("ĐỀ XUẤT \(items.count)").padding(.top, 4)
             ForEach(items) { p in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .top, spacing: 8) {
                         USPill(text: "dossier · \(p.section)", ink: UST.gray, bg: UST.grayBg)
                         Text(p.text).font(.system(size: 12.5)).foregroundStyle(UST.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         Spacer(minLength: 6)
-                        Button("Approve") { perform("prop-\(p.id)", [.approve(proposalId: p.id)]) }.buttonStyle(USButtonStyle(kind: .primary))
-                        Button("Reject") { perform("prop-\(p.id)", [.reject(proposalId: p.id)]) }.buttonStyle(USButtonStyle())
+                        Button("Duyệt") { perform("prop-\(p.id)", [.approve(proposalId: p.id)]) }.buttonStyle(USButtonStyle(kind: .primary))
+                        Button("Từ chối") { perform("prop-\(p.id)", [.reject(proposalId: p.id)]) }.buttonStyle(USButtonStyle())
                     }
                     .disabled(busy.contains("prop-\(p.id)"))
                     errorLine("prop-\(p.id)")
@@ -503,8 +510,8 @@ struct USReviewView: View {
         VStack(spacing: 6) {
             Image(systemName: "checkmark").font(.system(size: 22, weight: .bold)).foregroundStyle(UST.green)
                 .frame(width: 52, height: 52).background(UST.greenBg, in: Circle())
-            Text("Nothing left to approve").font(.system(size: 15, weight: .bold)).foregroundStyle(UST.ink)
-            Text("All drafts for \(key) are posted or dropped.").font(.system(size: 12)).foregroundStyle(UST.muted)
+            Text("Không còn gì cần duyệt").font(.system(size: 15, weight: .bold)).foregroundStyle(UST.ink)
+            Text("Mọi draft của \(key) đã được post hoặc bỏ.").font(.system(size: 12)).foregroundStyle(UST.muted)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 24)
     }
@@ -529,19 +536,19 @@ struct USReviewView: View {
                 Text(pr.title).font(.system(size: 12)).foregroundStyle(UST.ink2).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 6)
                 if owners.count > 1 {
-                    USPill(text: "⚠ PR belongs to \(owners.count) US", ink: UST.orange, bg: UST.orangeBg).help(owners.joined(separator: ", "))
+                    USPill(text: "⚠ PR thuộc \(owners.count) US", ink: UST.orange, bg: UST.orangeBg).help(owners.joined(separator: ", "))
                 }
                 prState(pr, us: us, drafts: drafts)
             }
             .contentShape(Rectangle())
             .onTapGesture { toggle(pr.id) }
             .accessibilityElement(children: .contain)
-            .accessibilityAction(named: isOpen ? "Collapse" : "Expand") { toggle(pr.id) }
+            .accessibilityAction(named: isOpen ? "Thu gọn" : "Mở rộng") { toggle(pr.id) }
             errorLine("pr-\(pr.id)").padding(.leading, 23)
             if isOpen {
                 Rectangle().fill(UST.inner).frame(height: 1).padding(.top, 8)
                 VStack(alignment: .leading, spacing: 8) {
-                    if drafts.isEmpty { Text("No drafts waiting.").font(.system(size: 12)).foregroundStyle(UST.muted) }
+                    if drafts.isEmpty { Text("Không có draft nào đang chờ.").font(.system(size: 12)).foregroundStyle(UST.muted) }
                     ForEach(drafts) { draftCard($0, pr: pr) }
                 }
                 .padding(.leading, 23).padding(.top, 8)
@@ -571,36 +578,36 @@ struct USReviewView: View {
             let run = runs.first { $0.status == "running" || $0.status == "queued" }
             HStack(spacing: 4) {
                 ProgressView().controlSize(.mini).tint(UST.accent)
-                Text(run?.status == "queued" ? "Queued…" : "Running…").font(.system(size: 11, weight: .semibold)).foregroundStyle(UST.blue)
+                Text(run?.status == "queued" ? "Đang chờ…" : "Đang chạy…").font(.system(size: 11, weight: .semibold)).foregroundStyle(UST.blue)
             }
             .padding(.horizontal, 7).padding(.vertical, 2).background(UST.blueBg, in: Capsule())
-            .accessibilityElement(children: .combine).accessibilityValue("Running review")
-            if let r = run { meta("started \(relative(r.startedAt ?? r.queuedAt))") }
+            .accessibilityElement(children: .combine).accessibilityValue("Đang review")
+            if let r = run { meta("bắt đầu \(relative(r.startedAt ?? r.queuedAt))") }
             if locked { lockChip(pr) } else if run?.status == "running" {
-                Button("■ Stop") { perform(key, [.stopRuns(pr: "\(pr.repo)#\(pr.number)")]) }
+                Button("■ Dừng") { perform(key, [.stopRuns(pr: "\(pr.repo)#\(pr.number)")]) }
                     .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains(key))
-                    .accessibilityLabel("Stop the review run of \(repoName(pr))")
+                    .accessibilityLabel("Dừng run review của \(repoName(pr))")
             }
         case .missed:
-            USPill(text: "Missed while polling OFF", ink: UST.red, bg: UST.redBg)
+            USPill(text: "Bị lỡ khi polling OFF", ink: UST.red, bg: UST.redBg)
             actionOrLock(locked, "Recheck", key, pr: pr) { perform(key, [.recheck(target: pr.url)]) }
         case .needsAction(let n):
             let blockers = drafts.filter { $0.status == "open" && $0.severity == "blocker" }.count
-            USPill(text: "\(n) draft\(n == 1 ? "" : "s")" + (blockers > 0 ? " · \(blockers) blocker" : ""),
+            USPill(text: "\(n) draft" + (blockers > 0 ? " · \(blockers) blocker" : ""),
                    ink: blockers > 0 ? UST.red : UST.blue, bg: blockers > 0 ? UST.redBg : UST.blueBg)
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
             if locked { lockChip(pr) }
         case .reviewed, .chatting:
-            if stale > 0 { USPill(text: "\(stale) stale", ink: UST.orange, bg: UST.orangeBg) }
-            else { USPill(text: "0 drafts", ink: UST.green, bg: UST.greenBg) }
+            if stale > 0 { USPill(text: "\(stale) đã cũ", ink: UST.orange, bg: UST.orangeBg) }
+            else { USPill(text: "0 draft", ink: UST.green, bg: UST.greenBg) }
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
             if locked { lockChip(pr) }
         case .waitingSettle:
             if pr.reviewedSha == nil {
-                USPill(text: "Not reviewed", ink: UST.gray, bg: UST.grayBg)
+                USPill(text: "Chưa review", ink: UST.gray, bg: UST.grayBg)
             } else {
-                USPill(text: "New push since review", ink: UST.orange, bg: UST.orangeBg)
-                meta("\(drafts.count) draft\(drafts.count == 1 ? "" : "s")")
+                USPill(text: "Có push mới sau review", ink: UST.orange, bg: UST.orangeBg)
+                meta("\(drafts.count) draft")
             }
             actionOrLock(locked, "Review", key, pr: pr) { perform(key, [.review(target: pr.url, usKey: us.key)]) }
         }
@@ -616,11 +623,11 @@ struct USReviewView: View {
     private func lockChip(_ pr: PRRow) -> some View {
         let key = "chatEnd-\(pr.id)"
         return HStack(spacing: 4) {
-            USPill(text: "🔒 Chatting in Warp", ink: UST.purple, bg: UST.purpleBg).help("Locked while chatting in Warp")
+            USPill(text: "🔒 Đang chat trong Warp", ink: UST.purple, bg: UST.purpleBg).help("Đang khóa vì đang chat trong Warp")
             Button("■ End chat") { perform(key, [.chatEnd(prId: pr.id)]) }
                 .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains(key))
-                .help("Stop the Warp chat of this PR and unlock it")
-                .accessibilityLabel("End the Warp chat of \(repoName(pr))")
+                .help("Dừng chat Warp của PR này và mở khóa")
+                .accessibilityLabel("End chat Warp của \(repoName(pr))")
         }
     }
 
@@ -635,10 +642,10 @@ struct USReviewView: View {
                 Text(repoName(pr)).font(.system(size: 13, weight: .semibold)).foregroundStyle(UST.ink2).fixedSize()
                 Text(pr.title).font(.system(size: 12)).foregroundStyle(UST.muted).lineLimit(1)
                 Spacer(minLength: 6)
-                USPill(text: "Related · key only in body", ink: UST.purple, bg: UST.purpleBg)
-                Button("Add to US") { perform(key, [.link(url: pr.url, key: us.key)]) }
+                USPill(text: "Liên quan · key chỉ có trong mô tả", ink: UST.purple, bg: UST.purpleBg)
+                Button("Thêm vào US") { perform(key, [.link(url: pr.url, key: us.key)]) }
                     .buttonStyle(USButtonStyle(kind: .primary)).disabled(busy.contains(key))
-                    .accessibilityLabel("Add \(repoName(pr)) to \(us.key)")
+                    .accessibilityLabel("Thêm \(repoName(pr)) vào \(us.key)")
             }
             errorLine(key)
         }
@@ -672,12 +679,13 @@ struct USReviewView: View {
                         .help(loc)
                 }
                 Text(d.skill).font(.system(size: 11, weight: .semibold)).foregroundStyle(UST.purple).lineLimit(1)
-                if stale { USPill(text: "⚠ Stale", ink: UST.orange, bg: UST.orangeBg) }
-                if d.updatedAfterChat { USPill(text: "✎ Updated after chat", ink: UST.green, bg: UST.greenBg) }
+                if stale { USPill(text: "⚠ Đã cũ", ink: UST.orange, bg: UST.orangeBg) }
+                if d.updatedAfterChat { USPill(text: "✎ Đã cập nhật sau chat", ink: UST.green, bg: UST.greenBg) }
+                if USReviewNav.viBody(d) == nil { USPill(text: "Chưa có bản VI", ink: UST.gray, bg: UST.grayBg) }
                 Spacer(minLength: 0)
             }
             if stale {
-                Text("Line \(d.line.map(String.init) ?? "?") changed in a new push (\(d.headSha.prefix(7)) → \(pr.headSha.prefix(7))). Re-check before posting.")
+                Text("Dòng \(d.line.map(String.init) ?? "?") đã đổi trong push mới (\(d.headSha.prefix(7)) → \(pr.headSha.prefix(7))). Recheck trước khi post.")
                     .font(.system(size: 12)).foregroundStyle(UST.orangeStrong)
                     .padding(6).frame(maxWidth: .infinity, alignment: .leading)
                     .background(UST.orangeBg, in: RoundedRectangle(cornerRadius: 6))
@@ -701,7 +709,9 @@ struct USReviewView: View {
 
     @ViewBuilder private func draftBody(_ d: DraftRow) -> some View {
         let more = showMore.contains(d.id)
-        let styled = { Text(d.body).font(.system(size: 12.5)).lineSpacing(2) }
+        let vi = USReviewNav.viBody(d)
+        let en = vi == nil || showEN.contains(d.id)
+        let styled = { Text(en ? d.body : vi ?? d.body).font(.system(size: 12.5)).lineSpacing(2) }
         styled().foregroundStyle(UST.body)
             .lineLimit(more ? nil : 3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -712,10 +722,19 @@ struct USReviewView: View {
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { h in fullHeight[d.id] = h }
                     .accessibilityHidden(true)
             }
-        if more || (fullHeight[d.id] ?? 0) > (clampedHeight[d.id] ?? 0) + 1 {
-            Button(more ? "Show less" : "Show more") { if more { showMore.remove(d.id) } else { showMore.insert(d.id) } }
-                .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(UST.accent)
-                .accessibilityValue(more ? "expanded" : "collapsed")
+        let clipped = more || (fullHeight[d.id] ?? 0) > (clampedHeight[d.id] ?? 0) + 1
+        if clipped || vi != nil {
+            HStack(spacing: 12) {
+                if clipped {
+                    Button(more ? "Thu gọn" : "Xem thêm") { if more { showMore.remove(d.id) } else { showMore.insert(d.id) } }
+                        .accessibilityValue(more ? "đang mở rộng" : "đang thu gọn")
+                }
+                if vi != nil {
+                    Button(en ? "Xem bản VI" : "Xem bản EN") { if en { showEN.remove(d.id) } else { showEN.insert(d.id) } }
+                        .help(en ? "Đang xem bản EN, bản sẽ post lên GitHub" : "Bản EN là bản sẽ post lên GitHub")
+                }
+            }
+            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(UST.accent)
         }
     }
 
@@ -725,9 +744,9 @@ struct USReviewView: View {
         let stale = d.status == "stale"
         let busyD = busy.contains("draft-\(d.id)")
         func button(_ title: String, _ a: DraftAction, _ kind: USButtonStyle.Kind, _ id: String?) -> some View {
-            let hint = locked ? "Locked while chatting in Warp"
-                : stale && (a == .post || a == .pending) ? "Stale: recheck first"
-                : id.flatMap { shortcuts.combo($0)?.display }.map { "Shortcut: \($0)" } ?? title
+            let hint = locked ? "Đang khóa vì đang chat trong Warp"
+                : stale && (a == .post || a == .pending) ? "Đã cũ: cần Recheck trước"
+                : id.flatMap { shortcuts.combo($0)?.display }.map { "Phím tắt: \($0)" } ?? title
             return Button(title) { act(a, d, pr: pr) }
                 .buttonStyle(USButtonStyle(kind: kind))
                 .disabled(busyD || !allowed.contains(a))
@@ -739,8 +758,8 @@ struct USReviewView: View {
             button("Post", .post, stale ? .secondary : .primary, "usreview.post")
             button("Pending", .pending, .secondary, "usreview.pending")
             button("⌘ Chat in Warp", .chat, .chat, "usreview.chat")
-            if !stale { button("Edit", .edit, .secondary, "usreview.edit") }
-            button("Drop", .drop, .destructive, "usreview.drop")
+            if !stale { button("Sửa", .edit, .secondary, "usreview.edit") }
+            button("Bỏ", .drop, .destructive, "usreview.drop")
             if busyD { ProgressView().controlSize(.mini) }
         }
     }
@@ -750,16 +769,17 @@ struct USReviewView: View {
         let busyD = busy.contains("draft-\(d.id)")
         let ok = USReviewNav.canSubmit(.edit, d, locked: pr.chatSession != nil, text: editing[d.id] ?? "")
         return VStack(alignment: .leading, spacing: 6) {
+            Text("Sửa bản EN, bản này sẽ post lên GitHub").font(.system(size: 12, weight: .medium)).foregroundStyle(UST.ink2)
             TextEditor(text: text).font(.system(size: 12.5)).scrollContentBackground(.hidden)
                 .frame(minHeight: 90).padding(4)
                 .background(UST.field, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(focus == .edit(d.id) ? UST.accent : Color.clear, lineWidth: 2))
                 .focused($focus, equals: .edit(d.id))
-                .accessibilityLabel("Draft body")
+                .accessibilityLabel("Nội dung draft bản EN, sẽ post lên GitHub")
             HStack(spacing: 6) {
-                Button("Save") { saveEdit(d, pr: pr) }.buttonStyle(USButtonStyle(kind: .primary))
-                    .disabled(busyD || !ok).help(blockedHint(d, pr: pr) ?? "Save")
-                Button("Cancel") { editing[d.id] = nil }.buttonStyle(USButtonStyle()).disabled(busyD)
+                Button("Lưu") { saveEdit(d, pr: pr) }.buttonStyle(USButtonStyle(kind: .primary))
+                    .disabled(busyD || !ok).help(blockedHint(d, pr: pr) ?? "Lưu bản EN")
+                Button("Hủy") { editing[d.id] = nil }.buttonStyle(USButtonStyle()).disabled(busyD)
                 if busyD { ProgressView().controlSize(.mini) }
             }
         }
@@ -769,22 +789,22 @@ struct USReviewView: View {
         let reason = Binding(get: { dropping[d.id] ?? "" }, set: { dropping[d.id] = $0 })
         let ok = USReviewNav.canSubmit(.drop, d, locked: pr.chatSession != nil, text: dropping[d.id] ?? "") && !busy.contains("draft-\(d.id)")
         return HStack(spacing: 6) {
-            Text("Reason").font(.system(size: 12, weight: .medium)).foregroundStyle(UST.ink2)
-            TextField("Reason (required)", text: reason).textFieldStyle(.plain).font(.system(size: 12))
+            Text("Lý do").font(.system(size: 12, weight: .medium)).foregroundStyle(UST.ink2)
+            TextField("Lý do (bắt buộc)", text: reason).textFieldStyle(.plain).font(.system(size: 12))
                 .padding(.horizontal, 8).padding(.vertical, 5)
                 .background(UST.field, in: RoundedRectangle(cornerRadius: 7))
                 .focused($focus, equals: .drop(d.id))
                 .onSubmit { if ok { drop(d, pr: pr) } }
-                .accessibilityLabel("Drop reason, required")
-            Button("Drop") { drop(d, pr: pr) }.buttonStyle(USButtonStyle(kind: .destructive)).disabled(!ok)
-                .help(pr.chatSession != nil ? "Locked while chatting in Warp" : "Drop")
-            Button("Cancel") { dropping[d.id] = nil }.buttonStyle(USButtonStyle()).disabled(busy.contains("draft-\(d.id)"))
+                .accessibilityLabel("Lý do bỏ, bắt buộc")
+            Button("Bỏ") { drop(d, pr: pr) }.buttonStyle(USButtonStyle(kind: .destructive)).disabled(!ok)
+                .help(pr.chatSession != nil ? "Đang khóa vì đang chat trong Warp" : "Bỏ draft")
+            Button("Hủy") { dropping[d.id] = nil }.buttonStyle(USButtonStyle()).disabled(busy.contains("draft-\(d.id)"))
         }
     }
 
     /// Why an open Edit can't be saved right now (chat lock / went stale), if blocked.
     private func blockedHint(_ d: DraftRow, pr: PRRow) -> String? {
-        pr.chatSession != nil ? "Locked while chatting in Warp" : d.status == "stale" ? "Stale: recheck first" : nil
+        pr.chatSession != nil ? "Đang khóa vì đang chat trong Warp" : d.status == "stale" ? "Đã cũ: cần Recheck trước" : nil
     }
 
     /// Latest store copy, so a click handler never acts on a row captured before the lock/stale change.
@@ -806,7 +826,7 @@ struct USReviewView: View {
     }
 
     private func relative(_ t: Double) -> String {
-        Date(timeIntervalSince1970: t).formatted(.relative(presentation: .named))
+        Date(timeIntervalSince1970: t).formatted(.relative(presentation: .named).locale(Locale(identifier: "vi_VN")))
     }
 
     // MARK: actions
@@ -879,7 +899,7 @@ struct USReviewView: View {
     private func pasteLink() {
         let url = pasteURL.trimmingCharacters(in: .whitespaces)
         guard !url.isEmpty, !busy.contains("paste") else { return }
-        guard url.contains("github.com/"), url.contains("/pull/") else { errors["paste"] = "Not a GitHub PR link."; return }
+        guard url.contains("github.com/"), url.contains("/pull/") else { errors["paste"] = "Không phải link PR GitHub."; return }
         busy.insert("paste")
         errors["paste"] = nil
         Task { @MainActor in
@@ -948,43 +968,43 @@ struct USReviewView: View {
     private var healthSheet: some View {
         let h = store.health
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Run health").font(.system(size: 15, weight: .bold)).foregroundStyle(UST.ink)
+            Text("Tình trạng run").font(.system(size: 15, weight: .bold)).foregroundStyle(UST.ink)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let h {
-                        healthSection("Failed runs (last 7 days)", empty: h.failedRuns.isEmpty ? "No failed runs" : nil) {
+                        healthSection("Run lỗi (7 ngày qua)", empty: h.failedRuns.isEmpty ? "Không có run lỗi" : nil) {
                             ForEach(h.failedRuns) { r in
-                                healthRow(title: r.pr, detail: "\(relative(r.at)) — \(r.error ?? "no error text")", error: errors["health-\(r.runId)"],
-                                          action: "Retry", busyKey: "health-\(r.runId)", run: [.recheck(target: r.pr)])
+                                healthRow(title: r.pr, detail: "\(relative(r.at)) — \(r.error ?? "không có nội dung lỗi")", error: errors["health-\(r.runId)"],
+                                          action: "Thử lại", busyKey: "health-\(r.runId)", run: [.recheck(target: r.pr)])
                             }
                         }
-                        healthSection("Stuck runs", empty: h.stuckRuns.isEmpty ? "No stuck runs" : nil) {
+                        healthSection("Run bị treo", empty: h.stuckRuns.isEmpty ? "Không có run bị treo" : nil) {
                             ForEach(h.stuckRuns) { r in
-                                healthRow(title: r.pr, detail: "running since \(relative(r.startedAt))", error: errors["health-\(r.runId)"],
-                                          action: "■ Stop", busyKey: "health-\(r.runId)", run: [.stopRuns(pr: r.pr)])
+                                healthRow(title: r.pr, detail: "chạy từ \(relative(r.startedAt))", error: errors["health-\(r.runId)"],
+                                          action: "■ Dừng", busyKey: "health-\(r.runId)", run: [.stopRuns(pr: r.pr)])
                             }
                         }
-                        healthSection("Edit / drop rate per skill", empty: h.perSkill.isEmpty ? "No drafts yet" : nil) {
+                        healthSection("Tỉ lệ sửa / bỏ theo skill", empty: h.perSkill.isEmpty ? "Chưa có draft" : nil) {
                             ForEach(h.perSkill) { s in
                                 HStack {
                                     Text(s.skill).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(UST.ink)
                                     Spacer()
-                                    Text("\(s.edited) edited · \(s.dropped) dropped · \(Int((s.editDropRate * 100).rounded()))%").font(.system(size: 12)).foregroundStyle(UST.ink2)
+                                    Text("\(s.edited) đã sửa · \(s.dropped) đã bỏ · \(Int((s.editDropRate * 100).rounded()))%").font(.system(size: 12)).foregroundStyle(UST.ink2)
                                 }
                                 .accessibilityElement(children: .combine)
                             }
                         }
                         if let t = h.lastTick {
-                            Text("Last poll \(relative(t.at)): \(t.outcome)\(t.error.map { " — \($0)" } ?? "")").font(.system(size: 12)).foregroundStyle(UST.ink2)
+                            Text("Lần poll cuối \(relative(t.at)): \(t.outcome)\(t.error.map { " — \($0)" } ?? "")").font(.system(size: 12)).foregroundStyle(UST.ink2)
                         }
                     } else {
-                        Text("Health is not available — the us CLI did not return it.").font(.system(size: 12)).foregroundStyle(UST.muted)
+                        Text("Không có dữ liệu tình trạng — us CLI không trả về.").font(.system(size: 12)).foregroundStyle(UST.muted)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 420)
-            HStack { Spacer(); Button("Close") { showHealth = false }.keyboardShortcut(.cancelAction) }
+            HStack { Spacer(); Button("Đóng") { showHealth = false }.keyboardShortcut(.cancelAction) }
         }
         .padding(20).frame(width: 560)
         .environment(\.colorScheme, .light)
@@ -1014,7 +1034,7 @@ struct USReviewView: View {
 
     private func linkPicker(_ link: PendingLink) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Which US does this PR belong to?").font(.system(size: 15, weight: .bold))
+            Text("PR này thuộc US nào?").font(.system(size: 15, weight: .bold))
             Text(link.url).font(.system(size: 11, design: .monospaced)).foregroundStyle(UST.muted).lineLimit(1).truncationMode(.middle)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1031,7 +1051,7 @@ struct USReviewView: View {
                 }
             }
             .frame(maxHeight: 260)
-            HStack { Spacer(); Button("Cancel") { pendingLink = nil }.keyboardShortcut(.cancelAction) }
+            HStack { Spacer(); Button("Hủy") { pendingLink = nil }.keyboardShortcut(.cancelAction) }
         }
         .padding(20).frame(width: 460)
         .environment(\.colorScheme, .light)

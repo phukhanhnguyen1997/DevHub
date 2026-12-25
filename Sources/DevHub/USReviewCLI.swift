@@ -30,7 +30,7 @@ struct USCLIResult: Equatable {
 }
 
 enum USReviewCLI {
-    static let staleMessage = "Line moved — draft marked stale"
+    static let staleMessage = "Dòng đã dịch chuyển — draft bị đánh dấu cũ"
     static var defaultPath: String { NSHomeDirectory() + "/.local/bin/us" }
 
     static func argv(for action: USReviewCLIAction) -> [String] {
@@ -56,12 +56,12 @@ enum USReviewCLI {
         }
     }
 
-    /// Text for the inline banner; nil on success. Exit 3 is a stale draft.
+    /// Text for the inline banner; nil on success. Exit 3 is a stale draft. Engine stderr stays as-is (English) behind a Vietnamese prefix.
     static func bannerMessage(code: Int32, stderr: String) -> String? {
         if code == 0 { return nil }
         if code == 3 { return staleMessage }
         let line = stderr.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty }
-        return line ?? "us exited with code \(code)"
+        return "Lỗi: " + (line ?? "us thoát với mã \(code)")
     }
 
     static let defaultTimeout: TimeInterval = 60
@@ -82,14 +82,14 @@ enum USReviewCLI {
     static func edit(id: Int64, body: String, executable: String = defaultPath) async -> USCLIResult {
         let file = NSTemporaryDirectory() + "us-draft-\(id)-\(UUID().uuidString).md"
         do { try body.write(toFile: file, atomically: true, encoding: .utf8) }
-        catch { return USCLIResult(code: 1, stderr: "Could not write draft body: \(error.localizedDescription)") }
+        catch { return USCLIResult(code: 1, stderr: "Không ghi được nội dung draft: \(error.localizedDescription)") }
         defer { try? FileManager.default.removeItem(atPath: file) }
         return await run(.edit(id: id, bodyFile: file), executable: executable)
     }
 
     private static func runSync(_ args: [String], executable: String, timeout: TimeInterval) -> USCLIResult {
         guard FileManager.default.isExecutableFile(atPath: executable) else {
-            return USCLIResult(code: 127, stderr: "us CLI not found at \(executable)")
+            return USCLIResult(code: 127, stderr: "Không tìm thấy us CLI tại \(executable)")
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: executable)
@@ -116,7 +116,7 @@ enum USReviewCLI {
         p.waitUntilExit()
         killer.cancel()
         lock.lock(); let didTimeOut = timedOut; lock.unlock()
-        if didTimeOut { return USCLIResult(code: 124, stderr: "us timed out after \(Int(timeout))s and was stopped") }
+        if didTimeOut { return USCLIResult(code: 124, stderr: "us quá thời gian \(Int(timeout))s nên đã bị dừng") }
         return USCLIResult(code: p.terminationStatus, stderr: String(decoding: data, as: UTF8.self), stdout: String(decoding: outData, as: UTF8.self))
     }
 }

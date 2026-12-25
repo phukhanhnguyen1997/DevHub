@@ -158,10 +158,10 @@ struct SettingsView: View {
     @State private var notice = ""
 
     static let usReviewActions: [(id: String, name: String, icon: String)] = [
-        ("usreview.next", "Next draft", "arrow.down"), ("usreview.prev", "Previous draft", "arrow.up"),
+        ("usreview.next", "Draft kế tiếp", "arrow.down"), ("usreview.prev", "Draft trước", "arrow.up"),
         ("usreview.post", "Post", "paperplane"), ("usreview.pending", "Pending", "tray.and.arrow.down"),
-        ("usreview.chat", "Chat in Warp", "bubble.left.and.bubble.right"), ("usreview.edit", "Edit", "pencil"),
-        ("usreview.drop", "Drop", "trash"),
+        ("usreview.chat", "Chat in Warp", "bubble.left.and.bubble.right"), ("usreview.edit", "Sửa", "pencil"),
+        ("usreview.drop", "Bỏ", "trash"),
     ]
 
     func label(_ id: String) -> String {
@@ -177,7 +177,7 @@ struct SettingsView: View {
             Section("Tools") {
                 ForEach(ToolKind.allCases) { k in row("tool.\(k.rawValue)", k.rawValue, "wrench.and.screwdriver") }
             }
-            Section("US Review (single keys work only while the US Review tab is focused and no text field is editing)") {
+            Section("US Review (phím đơn chỉ chạy khi đang ở tab US Review và không gõ trong ô nhập)") {
                 ForEach(Self.usReviewActions, id: \.id) { a in row(a.id, a.name, a.icon) }
             }
             Section {
