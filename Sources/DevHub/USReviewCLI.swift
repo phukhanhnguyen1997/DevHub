@@ -14,6 +14,7 @@ enum USReviewCLIAction: Equatable {
     case edit(id: Int64, bodyFile: String)
     case drop(id: Int64, reason: String)
     case chat(id: Int64)
+    case chatEnd(prId: Int64)
     case approve(proposalId: Int64)
     case reject(proposalId: Int64)
     case polling(on: Bool)
@@ -46,6 +47,7 @@ enum USReviewCLI {
         case .edit(let id, let file): return ["draft", String(id), "edit", "--body-file", file]
         case .drop(let id, let reason): return ["draft", String(id), "drop", "--reason", reason]
         case .chat(let id): return ["chat", String(id)]
+        case .chatEnd(let id): return ["chat-end", String(id)]
         case .approve(let id): return ["proposal", String(id), "approve"]
         case .reject(let id): return ["proposal", String(id), "reject"]
         case .polling(let on): return ["polling", on ? "on" : "off"]

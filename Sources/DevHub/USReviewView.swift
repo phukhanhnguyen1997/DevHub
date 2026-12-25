@@ -576,25 +576,25 @@ struct USReviewView: View {
             .padding(.horizontal, 7).padding(.vertical, 2).background(UST.blueBg, in: Capsule())
             .accessibilityElement(children: .combine).accessibilityValue("Running review")
             if let r = run { meta("started \(relative(r.startedAt ?? r.queuedAt))") }
-            if locked { lockChip } else if run?.status == "running" {
+            if locked { lockChip(pr) } else if run?.status == "running" {
                 Button("■ Stop") { perform(key, [.stopRuns(pr: "\(pr.repo)#\(pr.number)")]) }
                     .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains(key))
                     .accessibilityLabel("Stop the review run of \(repoName(pr))")
             }
         case .missed:
             USPill(text: "Missed while polling OFF", ink: UST.red, bg: UST.redBg)
-            actionOrLock(locked, "Recheck", key) { perform(key, [.recheck(target: pr.url)]) }
+            actionOrLock(locked, "Recheck", key, pr: pr) { perform(key, [.recheck(target: pr.url)]) }
         case .needsAction(let n):
             let blockers = drafts.filter { $0.status == "open" && $0.severity == "blocker" }.count
             USPill(text: "\(n) draft\(n == 1 ? "" : "s")" + (blockers > 0 ? " · \(blockers) blocker" : ""),
                    ink: blockers > 0 ? UST.red : UST.blue, bg: blockers > 0 ? UST.redBg : UST.blueBg)
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
-            if locked { lockChip }
+            if locked { lockChip(pr) }
         case .reviewed, .chatting:
             if stale > 0 { USPill(text: "\(stale) stale", ink: UST.orange, bg: UST.orangeBg) }
             else { USPill(text: "0 drafts", ink: UST.green, bg: UST.greenBg) }
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
-            if locked { lockChip }
+            if locked { lockChip(pr) }
         case .waitingSettle:
             if pr.reviewedSha == nil {
                 USPill(text: "Not reviewed", ink: UST.gray, bg: UST.grayBg)
@@ -602,18 +602,26 @@ struct USReviewView: View {
                 USPill(text: "New push since review", ink: UST.orange, bg: UST.orangeBg)
                 meta("\(drafts.count) draft\(drafts.count == 1 ? "" : "s")")
             }
-            actionOrLock(locked, "Review", key) { perform(key, [.review(target: pr.url, usKey: us.key)]) }
+            actionOrLock(locked, "Review", key, pr: pr) { perform(key, [.review(target: pr.url, usKey: us.key)]) }
         }
     }
 
-    @ViewBuilder private func actionOrLock(_ locked: Bool, _ title: String, _ key: String, _ action: @escaping () -> Void) -> some View {
-        if locked { lockChip } else {
+    @ViewBuilder private func actionOrLock(_ locked: Bool, _ title: String, _ key: String, pr: PRRow, _ action: @escaping () -> Void) -> some View {
+        if locked { lockChip(pr) } else {
             Button(title, action: action).buttonStyle(USButtonStyle(kind: .primary)).disabled(busy.contains(key))
         }
     }
 
-    private var lockChip: some View {
-        USPill(text: "🔒 Chatting in Warp", ink: UST.purple, bg: UST.purpleBg).help("Locked while chatting in Warp")
+    /// The chat lock plus an escape hatch: `us chat-end` stops the PR's Warp chat and clears the lock right away.
+    private func lockChip(_ pr: PRRow) -> some View {
+        let key = "chatEnd-\(pr.id)"
+        return HStack(spacing: 4) {
+            USPill(text: "🔒 Chatting in Warp", ink: UST.purple, bg: UST.purpleBg).help("Locked while chatting in Warp")
+            Button("■ End chat") { perform(key, [.chatEnd(prId: pr.id)]) }
+                .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains(key))
+                .help("Stop the Warp chat of this PR and unlock it")
+                .accessibilityLabel("End the Warp chat of \(repoName(pr))")
+        }
     }
 
     private func meta(_ s: String) -> some View {

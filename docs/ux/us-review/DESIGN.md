@@ -294,7 +294,7 @@ One elevation level, as in todos-redesign: cards use `0 1px 3px #0001` plus a 0.
 - **Health sheet** — native macOS sheet (≈560pt wide) with three white cards: Failed runs (PR, skill, error first line, time, Retry), Stuck runs (PR, skill, running for, ■ Stop), Edit/drop rate per skill (skill, drafts, edited %, dropped %, top drop reason). No run counts per day (key-screens §4).
 - **Missed list** — group-label "MISSED WHILE OFF n" at the top of the US detail, only after Polling turns ON or after Sync PRs; each PR card carries "Missed while polling OFF" + Recheck (key-screens §6).
 - **Shortcut keycap** — mono key in a small hairline box (e.g. `P`), shown in Settings → Shortcuts and in button help tooltips.
-- **Chat lock** — spine-only (no mockup). PR card shows a purple "🔒 Chatting in Warp" chip in place of its state chip's action button; its draft action rows render disabled (`{components.button-disabled}`) with help text "Locked while chatting in Warp".
+- **Chat lock** — spine-only (no mockup). PR card shows a purple "🔒 Chatting in Warp" chip plus a small destructive "■ End chat" button (runs `us chat-end <prId>`, stops the Warp chat and unlocks at once) in place of its state chip's action button; its draft action rows render disabled (`{components.button-disabled}`) with help text "Locked while chatting in Warp".
 - **Sidebar entry** — "US Review" in DevHub's WORK group with a count badge (mock shows 7).
 
 ## Do's and Don'ts

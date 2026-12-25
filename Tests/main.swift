@@ -471,6 +471,7 @@ func usReviewCLI() {
         (.edit(id: 7, bodyFile: "/x/b.md"), ["draft", "7", "edit", "--body-file", "/x/b.md"]),
         (.drop(id: 7, reason: "dup"), ["draft", "7", "drop", "--reason", "dup"]),
         (.chat(id: 7), ["chat", "7"]),
+        (.chatEnd(prId: 4), ["chat-end", "4"]),
         (.approve(proposalId: 3), ["proposal", "3", "approve"]),
         (.reject(proposalId: 3), ["proposal", "3", "reject"]),
         (.polling(on: true), ["polling", "on"]),
