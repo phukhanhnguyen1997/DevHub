@@ -146,9 +146,9 @@ enum USReviewLogic {
         return .waitingSettle
     }
 
-    /// `locked` = the PR is in a Warp chat session, which locks every action. Stale drafts only offer Recheck/Chat/Drop (Post and Pending are shown disabled by the UI).
-    static func draftActions(_ draft: DraftRow, locked: Bool = false) -> Set<DraftAction> {
-        if locked { return [] }
+    /// An open Warp chat never blocks these: the chat and DevHub may both act, and the engine rejects a draft already decided on the other side.
+    /// Stale drafts only offer Recheck/Chat/Drop (Post and Pending are shown disabled by the UI).
+    static func draftActions(_ draft: DraftRow) -> Set<DraftAction> {
         switch draft.status {
         case "open": return [.post, .pending, .edit, .drop, .chat]
         case "stale": return [.recheck, .drop, .chat]

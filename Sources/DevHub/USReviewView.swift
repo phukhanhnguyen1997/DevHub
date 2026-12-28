@@ -37,9 +37,9 @@ enum USReviewNav {
 
     static func canDrop(_ reason: String) -> Bool { !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    /// Save (edit) / Drop of an already-open area: needs text, and the action must still be allowed (not chat-locked, not stale for edit).
-    static func canSubmit(_ a: DraftAction, _ d: DraftRow, locked: Bool, text: String) -> Bool {
-        canDrop(text) && USReviewLogic.draftActions(d, locked: locked).contains(a)
+    /// Save (edit) / Drop of an already-open area: needs text, and the action must still be allowed (not stale for edit).
+    static func canSubmit(_ a: DraftAction, _ d: DraftRow, text: String) -> Bool {
+        canDrop(text) && USReviewLogic.draftActions(d).contains(a)
     }
 
     /// Drafts still waiting for a decision; posted/pending/dropped ones leave the list.
@@ -47,7 +47,7 @@ enum USReviewNav {
 
     static func isActive(_ runs: [RunRow]) -> Bool { runs.contains { $0.status == "running" || $0.status == "queued" } }
 
-    /// "Review all new": never reviewed or new push since review. Related, running, chat-locked, missed (they use Recheck) and manual-review PRs are excluded.
+    /// "Review all new": never reviewed or new push since review. Related, running, chatting (per-PR button still works), missed (they use Recheck) and manual-review PRs are excluded.
     static func reviewAllTargets(_ prs: [PRRow], runsByPR: [Int64: [RunRow]]) -> [PRRow] {
         prs.filter { $0.link != "related" && $0.chatSession == nil && $0.missedAt == nil && $0.manualReviewSha != $0.headSha && $0.reviewedSha != $0.headSha && !isActive(runsByPR[$0.id] ?? []) }
     }
@@ -570,7 +570,7 @@ struct USReviewView: View {
         let runs = snap.runsByPR[pr.id] ?? []
         let unlocked: PRRow = { var p = pr; p.chatSession = nil; return p }()
         let badge = USReviewLogic.prBadge(unlocked, runs: runs, drafts: snap.draftsByPR[pr.id] ?? [])
-        let locked = pr.chatSession != nil
+        let chatting = pr.chatSession != nil
         let key = "pr-\(pr.id)"
         let stale = drafts.filter { $0.status == "stale" }.count
         switch badge {
@@ -583,14 +583,15 @@ struct USReviewView: View {
             .padding(.horizontal, 7).padding(.vertical, 2).background(UST.blueBg, in: Capsule())
             .accessibilityElement(children: .combine).accessibilityValue("Đang review")
             if let r = run { meta("bắt đầu \(relative(r.startedAt ?? r.queuedAt))") }
-            if locked { lockChip(pr) } else if run?.status == "running" {
+            if chatting { chatChip(pr) }
+            if run?.status == "running" {
                 Button("■ Dừng") { perform(key, [.stopRuns(pr: "\(pr.repo)#\(pr.number)")]) }
                     .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains(key))
                     .accessibilityLabel("Dừng run review của \(repoName(pr))")
             }
         case .missed:
             USPill(text: "Bị lỡ khi polling OFF", ink: UST.red, bg: UST.redBg)
-            actionOrLock(locked, "Recheck", key, pr: pr) { perform(key, [.recheck(target: pr.url)]) }
+            primary("Recheck", key, pr: pr) { perform(key, [.recheck(target: pr.url)]) }
         case .manualReview:
             USPill(text: "👀 Cần bạn tự review", ink: UST.orange, bg: UST.orangeBg)
                 .help("Không có skill AI cho loại file trong PR này, bạn tự review trên GitHub")
@@ -598,18 +599,18 @@ struct USReviewView: View {
                 Button("Mở PR") { NSWorkspace.shared.open(u) }.buttonStyle(USButtonStyle(kind: .secondary))
                     .accessibilityLabel("Mở \(repoName(pr)) trên GitHub")
             }
-            actionOrLock(locked, "Đã review xong", key, pr: pr) { perform(key, [.markReviewed(prId: pr.id)]) }
+            primary("Đã review xong", key, pr: pr) { perform(key, [.markReviewed(prId: pr.id)]) }
         case .needsAction(let n):
             let blockers = drafts.filter { $0.status == "open" && $0.severity == "blocker" }.count
             USPill(text: "\(n) draft" + (blockers > 0 ? " · \(blockers) blocker" : ""),
                    ink: blockers > 0 ? UST.red : UST.blue, bg: blockers > 0 ? UST.redBg : UST.blueBg)
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
-            if locked { lockChip(pr) }
+            if chatting { chatChip(pr) }
         case .reviewed, .chatting:
             if stale > 0 { USPill(text: "\(stale) đã cũ", ink: UST.orange, bg: UST.orangeBg) }
             else { USPill(text: "0 draft", ink: UST.green, bg: UST.greenBg) }
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
-            if locked { lockChip(pr) }
+            if chatting { chatChip(pr) }
         case .waitingSettle:
             if pr.reviewedSha == nil {
                 USPill(text: "Chưa review", ink: UST.gray, bg: UST.grayBg)
@@ -617,21 +618,21 @@ struct USReviewView: View {
                 USPill(text: "Có push mới sau review", ink: UST.orange, bg: UST.orangeBg)
                 meta("\(drafts.count) draft")
             }
-            actionOrLock(locked, "Review", key, pr: pr) { perform(key, [.review(target: pr.url, usKey: us.key)]) }
+            primary("Review", key, pr: pr) { perform(key, [.review(target: pr.url, usKey: us.key)]) }
         }
     }
 
-    @ViewBuilder private func actionOrLock(_ locked: Bool, _ title: String, _ key: String, pr: PRRow, _ action: @escaping () -> Void) -> some View {
-        if locked { lockChip(pr) } else {
-            Button(title, action: action).buttonStyle(USButtonStyle(kind: .primary)).disabled(busy.contains(key))
-        }
+    /// The card's action button; an open Warp chat shows its chip next to it and never disables it.
+    @ViewBuilder private func primary(_ title: String, _ key: String, pr: PRRow, _ action: @escaping () -> Void) -> some View {
+        if pr.chatSession != nil { chatChip(pr) }
+        Button(title, action: action).buttonStyle(USButtonStyle(kind: .primary)).disabled(busy.contains(key))
     }
 
-    /// The chat lock plus an escape hatch: `us chat-end` stops the PR's Warp chat and clears the lock right away.
-    private func lockChip(_ pr: PRRow) -> some View {
+    /// Shows the PR has an open Warp chat (actions stay enabled), plus `us chat-end` to stop it.
+    private func chatChip(_ pr: PRRow) -> some View {
         let key = "chatEnd-\(pr.id)"
         return HStack(spacing: 4) {
-            USPill(text: "🔒 Đang chat trong Warp", ink: UST.purple, bg: UST.purpleBg).help("Đang khóa vì đang chat trong Warp")
+            USPill(text: "💬 Đang chat trong Warp", ink: UST.purple, bg: UST.purpleBg).help("PR này đang có chat Warp mở; bạn vẫn thao tác được ở đây")
             Button("■ End chat") { perform(key, [.chatEnd(prId: pr.id)]) }
                 .buttonStyle(USButtonStyle(kind: .destructive)).disabled(busy.contains(key))
                 .help("Dừng chat Warp của PR này và mở khóa")
@@ -747,13 +748,11 @@ struct USReviewView: View {
     }
 
     private func actionRow(_ d: DraftRow, pr: PRRow) -> some View {
-        let locked = pr.chatSession != nil
-        let allowed = USReviewLogic.draftActions(d, locked: locked)
+        let allowed = USReviewLogic.draftActions(d)
         let stale = d.status == "stale"
         let busyD = busy.contains("draft-\(d.id)")
         func button(_ title: String, _ a: DraftAction, _ kind: USButtonStyle.Kind, _ id: String?) -> some View {
-            let hint = locked ? "Đang khóa vì đang chat trong Warp"
-                : stale && (a == .post || a == .pending) ? "Đã cũ: cần Recheck trước"
+            let hint = stale && (a == .post || a == .pending) ? "Đã cũ: cần Recheck trước"
                 : id.flatMap { shortcuts.combo($0)?.display }.map { "Phím tắt: \($0)" } ?? title
             return Button(title) { act(a, d, pr: pr) }
                 .buttonStyle(USButtonStyle(kind: kind))
@@ -775,7 +774,7 @@ struct USReviewView: View {
     private func editArea(_ d: DraftRow, pr: PRRow) -> some View {
         let text = Binding(get: { editing[d.id] ?? "" }, set: { editing[d.id] = $0 })
         let busyD = busy.contains("draft-\(d.id)")
-        let ok = USReviewNav.canSubmit(.edit, d, locked: pr.chatSession != nil, text: editing[d.id] ?? "")
+        let ok = USReviewNav.canSubmit(.edit, d, text: editing[d.id] ?? "")
         return VStack(alignment: .leading, spacing: 6) {
             Text("Sửa bản EN, bản này sẽ post lên GitHub").font(.system(size: 12, weight: .medium)).foregroundStyle(UST.ink2)
             TextEditor(text: text).font(.system(size: 12.5)).scrollContentBackground(.hidden)
@@ -795,7 +794,7 @@ struct USReviewView: View {
 
     private func dropArea(_ d: DraftRow, pr: PRRow) -> some View {
         let reason = Binding(get: { dropping[d.id] ?? "" }, set: { dropping[d.id] = $0 })
-        let ok = USReviewNav.canSubmit(.drop, d, locked: pr.chatSession != nil, text: dropping[d.id] ?? "") && !busy.contains("draft-\(d.id)")
+        let ok = USReviewNav.canSubmit(.drop, d, text: dropping[d.id] ?? "") && !busy.contains("draft-\(d.id)")
         return HStack(spacing: 6) {
             Text("Lý do").font(.system(size: 12, weight: .medium)).foregroundStyle(UST.ink2)
             TextField("Lý do (bắt buộc)", text: reason).textFieldStyle(.plain).font(.system(size: 12))
@@ -805,24 +804,19 @@ struct USReviewView: View {
                 .onSubmit { if ok { drop(d, pr: pr) } }
                 .accessibilityLabel("Lý do bỏ, bắt buộc")
             Button("Bỏ") { drop(d, pr: pr) }.buttonStyle(USButtonStyle(kind: .destructive)).disabled(!ok)
-                .help(pr.chatSession != nil ? "Đang khóa vì đang chat trong Warp" : "Bỏ draft")
+                .help("Bỏ draft")
             Button("Hủy") { dropping[d.id] = nil }.buttonStyle(USButtonStyle()).disabled(busy.contains("draft-\(d.id)"))
         }
     }
 
-    /// Why an open Edit can't be saved right now (chat lock / went stale), if blocked.
+    /// Why an open Edit can't be saved right now (went stale), if blocked.
     private func blockedHint(_ d: DraftRow, pr: PRRow) -> String? {
-        pr.chatSession != nil ? "Đang khóa vì đang chat trong Warp" : d.status == "stale" ? "Đã cũ: cần Recheck trước" : nil
+        d.status == "stale" ? "Đã cũ: cần Recheck trước" : nil
     }
 
-    /// Latest store copy, so a click handler never acts on a row captured before the lock/stale change.
+    /// Latest store copy, so a click handler never acts on a row captured before a stale change.
     private func current(_ d: DraftRow) -> DraftRow {
         store.snapshot.draftsByPR[d.prId]?.first { $0.id == d.id } ?? d
-    }
-
-    private func currentLock(_ pr: PRRow) -> Bool {
-        let fresh = store.snapshot.prsByUS.values.lazy.flatMap { $0 }.first { $0.id == pr.id }
-        return (fresh ?? pr).chatSession != nil
     }
 
     private func errorLine(_ key: String) -> some View {
@@ -858,7 +852,7 @@ struct USReviewView: View {
     }
 
     private func act(_ a: DraftAction, _ d: DraftRow, pr: PRRow) {
-        guard USReviewLogic.draftActions(d, locked: pr.chatSession != nil).contains(a), !busy.contains("draft-\(d.id)") else { return }
+        guard USReviewLogic.draftActions(d).contains(a), !busy.contains("draft-\(d.id)") else { return }
         selectedDraft = d.id
         let key = "draft-\(d.id)"
         switch a {
@@ -879,14 +873,14 @@ struct USReviewView: View {
 
     private func drop(_ d: DraftRow, pr: PRRow) {
         let reason = (dropping[d.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard USReviewNav.canSubmit(.drop, current(d), locked: currentLock(pr), text: reason) else { return }
+        guard USReviewNav.canSubmit(.drop, current(d), text: reason) else { return }
         perform("draft-\(d.id)", [.drop(id: d.id, reason: reason)]) { dropping[d.id] = nil }
     }
 
     private func saveEdit(_ d: DraftRow, pr: PRRow) {
         let key = "draft-\(d.id)"
         guard let body = editing[d.id], !busy.contains(key),
-              USReviewNav.canSubmit(.edit, current(d), locked: currentLock(pr), text: body) else { return }
+              USReviewNav.canSubmit(.edit, current(d), text: body) else { return }
         busy.insert(key)
         errors[key] = nil
         Task { @MainActor in

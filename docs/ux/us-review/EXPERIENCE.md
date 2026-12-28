@@ -16,7 +16,7 @@ Single user (Khanh), personal internal tool, but every posted comment goes to Gi
 
 UI labels are Vietnamese (Khanh finds an all-English tab tiring). Technical terms stay English: US, PR, draft, Post, Pending, Recheck, Review, Sync, polling (Polling ON/OFF), Chat in Warp, End chat, skill, dossier, run, severity names, SHAs, repo names, Jira keys, `path:line`. GitHub comment bodies are English; each draft also carries a Vietnamese copy for reading (see Draft card).
 
-Composition reference: [`mockups/directions-A.html`](mockups/directions-A.html), direction **A · Two-pane** and its state variant (B and C remain in the file for history; only A was chosen). The remaining surfaces are in [`mockups/key-screens.html`](mockups/key-screens.html) (screens 1–10), signed off by Khanh on 2026-12-21. The "🔒 Chatting in Warp" state is spine-only.
+Composition reference: [`mockups/directions-A.html`](mockups/directions-A.html), direction **A · Two-pane** and its state variant (B and C remain in the file for history; only A was chosen). The remaining surfaces are in [`mockups/key-screens.html`](mockups/key-screens.html) (screens 1–10), signed off by Khanh on 2026-12-21. The "💬 Chatting in Warp" state is spine-only.
 
 ## Information Architecture
 
@@ -37,7 +37,7 @@ Modal depth is one: only the Health sheet and the "which US?" picker for an unre
 
 ## Voice and Tone
 
-Microcopy. Brand posture lives in `DESIGN.md`. The UI speaks Vietnamese with the English terms listed above; the English examples below show the intent, the shipped strings are their Vietnamese versions (e.g. "Không còn gì cần duyệt", "Polling đang OFF. Push và PR mới sẽ không được nhận.", "Lý do (bắt buộc)", "🔒 Đang chat trong Warp"). Vietnamese has no plural: "1 draft", "4 draft". Engine stderr cannot be translated, so failures show "Lỗi: " + the raw engine line; exit 3 shows "Dòng đã dịch chuyển — draft bị đánh dấu cũ".
+Microcopy. Brand posture lives in `DESIGN.md`. The UI speaks Vietnamese with the English terms listed above; the English examples below show the intent, the shipped strings are their Vietnamese versions (e.g. "Không còn gì cần duyệt", "Polling đang OFF. Push và PR mới sẽ không được nhận.", "Lý do (bắt buộc)", "💬 Đang chat trong Warp"). Vietnamese has no plural: "1 draft", "4 draft". Engine stderr cannot be translated, so failures show "Lỗi: " + the raw engine line; exit 3 shows "Dòng đã dịch chuyển — draft bị đánh dấu cũ".
 
 | Do | Don't |
 |---|---|
@@ -81,7 +81,7 @@ Behavioural rules. Visual specs live in `DESIGN.md.Components`.
 | Needs manual review | No review skill routes this head (e.g. a qa-workspace PR touching only README or config) | "👀 Cần bạn tự review" (help: no AI skill for these file types) | **Mở PR** opens GitHub; **Đã review xong** (`us mark-reviewed <prId>`) marks the head reviewed. A new push routes again. |
 | Related PR | US key appears only in the PR body; the engine does not review it | Muted card, "Related · key only in body" | Primary **Add to US** (`us add-pr <url> <US>`). No Review button until added; after that the card becomes a normal "Not reviewed" PR with **Review** |
 | Belongs to 2 US | PR resolves to two followed US | Extra chip "⚠ PR belongs to 2 US" on the card and its drafts; reviewed for both | None |
-| Chatting in Warp | Khanh opened Chat in Warp for a draft on this PR | "🔒 Chatting in Warp" chip (spine-only, not mocked). Every action on the card and its drafts (Post, Pending, Chat, Edit, Drop, Review, Recheck) and their shortcuts are locked until the Warp session exits; automated runs wait for the next tick after unlock | None until the session exits |
+| Chatting in Warp | Khanh opened Chat in Warp for a draft on this PR | "💬 Chatting in Warp" chip + "■ End chat" (spine-only, not mocked). Every action on the card and its drafts stays enabled, so Khanh can decide here or ask the chat to post; a draft decided on one side is rejected on the other as "not open". Automated runs and "Review all new" skip the PR until the chat ends | All, unchanged |
 
 ### Draft card actions
 
@@ -89,7 +89,7 @@ Behavioural rules. Visual specs live in `DESIGN.md.Components`.
 |---|---|
 | **Post** | Posts this one comment now via the engine's poster. Poster re-validates `path:line` against the current head first; on mismatch it refuses and the draft turns Stale. Disabled on a Stale draft. |
 | **Pending** | Adds the comment to Khanh's GitHub pending review on the PR (creates one if none). Same re-validation. Disabled on a Stale draft. |
-| **⌘ Chat in Warp** | Opens Warp and auto-runs the resume command of the draft's named review session. The PR card shows "🔒 Chatting in Warp" and all its actions are locked (manual and automated) until the session exits. When the agent rewrites the draft, the card shows "✎ Updated after chat". Posting still needs Post / Pending. |
+| **⌘ Chat in Warp** | Opens Warp and auto-runs the resume command of the draft's named review session. The PR card shows "💬 Chatting in Warp"; DevHub actions stay enabled (only automated runs wait). When the agent rewrites the draft, the card shows "✎ Updated after chat". Post from either side: Post / Pending here, or ask the chat, which runs `us draft <id> post|pending`. |
 | **Edit** | Inline: the body becomes an editable text area inside the card; Save / Cancel. Saving goes through the `us` CLI. |
 | **Drop** | Requires a reason: an inline reason field appears; Drop is disabled until the reason is non-empty. Reason is stored for the edit/drop rate in Health. |
 | **Recheck** (Stale only) | Primary action on a stale draft; runs a follow-up review of the PR now. A Stale draft offers only **Recheck**, **Chat in Warp** and **Drop**; Post and Pending stay visible but disabled, Edit is hidden. |
