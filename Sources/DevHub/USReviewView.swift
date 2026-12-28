@@ -42,6 +42,17 @@ enum USReviewNav {
         canDrop(text) && USReviewLogic.draftActions(d).contains(a)
     }
 
+    /// Confirmation text for "Post tất cả": open drafts are posted as one review; pending ones ride along; stale ones are skipped.
+    static func postAllPrompt(_ drafts: [DraftRow], label: String) -> String {
+        let open = drafts.filter { $0.status == "open" }
+        let blockers = open.filter { $0.severity == "blocker" }.count
+        let pending = drafts.filter { $0.status == "pending" }.count
+        var s = "Post \(open.count) draft" + (blockers > 0 ? " (\(blockers) blocker)" : "") + " lên \(label) thành 1 GitHub review?"
+        if pending > 0 { s += " Kèm \(pending) comment đang pending." }
+        if drafts.contains(where: { $0.status == "stale" }) { s += " Draft đã cũ sẽ được bỏ qua." }
+        return s
+    }
+
     /// Drafts still waiting for a decision; posted/pending/dropped ones leave the list.
     static func visibleDrafts(_ drafts: [DraftRow]) -> [DraftRow] { drafts.filter { $0.status == "open" || $0.status == "stale" } }
 
@@ -157,6 +168,7 @@ struct USReviewView: View {
     @State private var clampedHeight: [Int64: CGFloat] = [:]
     @State private var syncedAt: [String: Date] = [:]
     @State private var monitor: Any?
+    @State private var confirmPostAll: Int64?
     @FocusState private var focus: Field?
 
     private enum Field: Hashable { case follow, paste, edit(Int64), drop(Int64) }
@@ -606,6 +618,7 @@ struct USReviewView: View {
                    ink: blockers > 0 ? UST.red : UST.blue, bg: blockers > 0 ? UST.redBg : UST.blueBg)
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
             if chatting { chatChip(pr) }
+            postAllButton(pr, drafts: snap.draftsByPR[pr.id] ?? [], count: n)
         case .reviewed, .chatting:
             if stale > 0 { USPill(text: "\(stale) đã cũ", ink: UST.orange, bg: UST.orangeBg) }
             else { USPill(text: "0 draft", ink: UST.green, bg: UST.greenBg) }
@@ -620,6 +633,22 @@ struct USReviewView: View {
             }
             primary("Review", key, pr: pr) { perform(key, [.review(target: pr.url, usKey: us.key)]) }
         }
+    }
+
+    /// Posts every open draft of the PR as one GitHub review, after a confirmation that names the counts.
+    private func postAllButton(_ pr: PRRow, drafts: [DraftRow], count: Int) -> some View {
+        let key = "pr-\(pr.id)"
+        let shown = Binding(get: { confirmPostAll == pr.id }, set: { if !$0 { confirmPostAll = nil } })
+        return Button("Post tất cả (\(count))") { confirmPostAll = pr.id }
+            .buttonStyle(USButtonStyle(kind: .primary)).disabled(busy.contains(key))
+            .help("Gộp mọi draft đang mở thành 1 GitHub review")
+            .accessibilityLabel("Post tất cả \(count) draft của \(repoName(pr))")
+            .alert("Post tất cả draft?", isPresented: shown) {
+                Button("Post") { perform(key, [.postAll(prId: pr.id)]) }
+                Button("Hủy", role: .cancel) {}
+            } message: {
+                Text(USReviewNav.postAllPrompt(drafts, label: USReviewLogic.prLabel(pr)))
+            }
     }
 
     /// The card's action button; an open Warp chat shows its chip next to it and never disables it.

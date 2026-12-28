@@ -474,6 +474,11 @@ func usReviewView() {
     var m8 = pr(8, "s", nil, "key", nil, nil); m8.manualReviewSha = "s"
     check(USReviewNav.reviewAllTargets([m8], runsByPR: [:]).isEmpty, "usreview view: review all new skips PRs flagged for manual review")
     let d = { (id: Int64, st: String) in DraftRow(id: id, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
+    let pd = { (st: String, sev: String) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: sev, path: nil, line: nil, lineText: nil, body: "", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
+    check(USReviewNav.postAllPrompt([pd("open", "blocker"), pd("open", "nit"), pd("stale", "major"), pd("pending", "minor")], label: "frontend#3775")
+          == "Post 2 draft (1 blocker) lên frontend#3775 thành 1 GitHub review? Kèm 1 comment đang pending. Draft đã cũ sẽ được bỏ qua.",
+          "usreview view: post-all prompt counts open drafts, blockers and pending; stale skipped")
+    check(USReviewNav.postAllPrompt([pd("open", "nit")], label: "r#1") == "Post 1 draft lên r#1 thành 1 GitHub review?", "usreview view: post-all prompt without extras")
     check(USReviewNav.visibleDrafts([d(1, "open"), d(2, "posted"), d(3, "stale"), d(4, "dropped"), d(5, "pending")]).map(\.id) == [1, 3], "usreview view: only open and stale drafts are listed")
 }
 func usReviewCLI() {
@@ -494,6 +499,7 @@ func usReviewCLI() {
         (.chat(id: 7), ["chat", "7"]),
         (.chatEnd(prId: 4), ["chat-end", "4"]),
         (.markReviewed(prId: 4), ["mark-reviewed", "4"]),
+        (.postAll(prId: 4), ["post-all", "4"]),
         (.approve(proposalId: 3), ["proposal", "3", "approve"]),
         (.reject(proposalId: 3), ["proposal", "3", "reject"]),
         (.polling(on: true), ["polling", "on"]),
