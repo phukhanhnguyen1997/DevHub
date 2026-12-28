@@ -47,9 +47,9 @@ enum USReviewNav {
 
     static func isActive(_ runs: [RunRow]) -> Bool { runs.contains { $0.status == "running" || $0.status == "queued" } }
 
-    /// "Review all new": never reviewed or new push since review. Related, running, chat-locked and missed PRs are excluded (missed ones use Recheck).
+    /// "Review all new": never reviewed or new push since review. Related, running, chat-locked, missed (they use Recheck) and manual-review PRs are excluded.
     static func reviewAllTargets(_ prs: [PRRow], runsByPR: [Int64: [RunRow]]) -> [PRRow] {
-        prs.filter { $0.link != "related" && $0.chatSession == nil && $0.missedAt == nil && $0.reviewedSha != $0.headSha && !isActive(runsByPR[$0.id] ?? []) }
+        prs.filter { $0.link != "related" && $0.chatSession == nil && $0.missedAt == nil && $0.manualReviewSha != $0.headSha && $0.reviewedSha != $0.headSha && !isActive(runsByPR[$0.id] ?? []) }
     }
 }
 
@@ -591,6 +591,14 @@ struct USReviewView: View {
         case .missed:
             USPill(text: "Bị lỡ khi polling OFF", ink: UST.red, bg: UST.redBg)
             actionOrLock(locked, "Recheck", key, pr: pr) { perform(key, [.recheck(target: pr.url)]) }
+        case .manualReview:
+            USPill(text: "👀 Cần bạn tự review", ink: UST.orange, bg: UST.orangeBg)
+                .help("Không có skill AI cho loại file trong PR này, bạn tự review trên GitHub")
+            if let u = URL(string: pr.url) {
+                Button("Mở PR") { NSWorkspace.shared.open(u) }.buttonStyle(USButtonStyle(kind: .secondary))
+                    .accessibilityLabel("Mở \(repoName(pr)) trên GitHub")
+            }
+            actionOrLock(locked, "Đã review xong", key, pr: pr) { perform(key, [.markReviewed(prId: pr.id)]) }
         case .needsAction(let n):
             let blockers = drafts.filter { $0.status == "open" && $0.severity == "blocker" }.count
             USPill(text: "\(n) draft" + (blockers > 0 ? " · \(blockers) blocker" : ""),

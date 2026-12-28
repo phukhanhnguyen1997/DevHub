@@ -321,6 +321,11 @@ func usReviewStore() {
     check(USReviewLogic.prBadge(pr("s", "s", nil, nil), runs: [run("ok")], drafts: [draft("open"), draft("open"), draft("stale"), draft("posted")]) == .needsAction(2), "usreview: badge needsAction counts open only")
     check(USReviewLogic.prBadge(pr("s", "s", nil, nil), runs: [run("ok")], drafts: [draft("posted")]) == .reviewed, "usreview: badge reviewed")
     check(USReviewLogic.prBadge(pr("new", "s", nil, nil), runs: [run("ok")], drafts: []) == .waitingSettle, "usreview: badge waitingSettle when sha not reviewed")
+    var manual = pr("s", nil, nil, nil); manual.manualReviewSha = "s"
+    check(USReviewLogic.prBadge(manual, runs: [], drafts: []) == .manualReview, "usreview: badge manualReview when no skill routes the head")
+    var manualOld = pr("new", nil, nil, nil); manualOld.manualReviewSha = "s"
+    check(USReviewLogic.prBadge(manualOld, runs: [], drafts: []) == .waitingSettle, "usreview: manual flag for an older head is ignored")
+    check(USReviewLogic.prBadge(manual, runs: [run("running")], drafts: []) == .running, "usreview: running beats manualReview")
     check(USReviewLogic.draftActions(draft("stale")) == [.recheck, .drop, .chat], "usreview: stale draft offers only recheck/chat/drop")
     check(USReviewLogic.draftActions(draft("open"), locked: true).isEmpty && USReviewLogic.draftActions(draft("stale"), locked: true).isEmpty, "usreview: chat lock disables all actions")
     check(USReviewLogic.draftActions(draft("open")).isSuperset(of: [.post, .pending]) && USReviewLogic.draftActions(draft("posted")).isEmpty, "usreview: open draft actions, decided draft none")
@@ -374,6 +379,13 @@ func usReviewStore() {
     sqlite3_exec(v2, ddl + "ALTER TABLE drafts ADD COLUMN body_vi TEXT; PRAGMA user_version=2; UPDATE drafts SET body_vi='bản VI';", nil, nil, nil); sqlite3_close(v2)
     let v2snap = USReviewStore.load(path: v2path)
     check(v2snap?.draftsByPR[1]?.first?.bodyVi == "bản VI" && v2snap?.draftsByPR[1]?.first?.body == "body", "usreview: v2 db reads drafts.body_vi next to the EN body")
+    check(v2snap?.prsByUS["OMP-1"]?.first?.manualReviewSha == nil, "usreview: v2 db without prs.manual_review_sha loads, flag nil")
+    let v3path = NSTemporaryDirectory() + "usr-v3-\(UUID().uuidString).sqlite"
+    defer { try? FileManager.default.removeItem(atPath: v3path) }
+    var v3: OpaquePointer?
+    sqlite3_open(v3path, &v3)
+    sqlite3_exec(v3, ddl + "ALTER TABLE drafts ADD COLUMN body_vi TEXT; ALTER TABLE prs ADD COLUMN manual_review_sha TEXT; UPDATE prs SET manual_review_sha='abc';", nil, nil, nil); sqlite3_close(v3)
+    check(USReviewStore.load(path: v3path)?.prsByUS["OMP-1"]?.first?.manualReviewSha == "abc", "usreview: v3 db reads prs.manual_review_sha")
     let viDraft = { (vi: String?) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "en", skill: "", headSha: "s", status: "open", edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0, bodyVi: vi) }
     check(USReviewNav.viBody(viDraft("vi")) == "vi" && USReviewNav.viBody(viDraft(nil)) == nil && USReviewNav.viBody(viDraft(" \n")) == nil, "usreview view: blank or missing VI copy falls back to EN")
     let wpath = NSTemporaryDirectory() + "usr-wal-\(UUID().uuidString).sqlite"
@@ -462,6 +474,8 @@ func usReviewView() {
     let running = RunRow(id: 1, usKey: "A", prId: 5, trigger: "pr", mode: "first", headSha: "s", status: "running", attempts: 0, queuedAt: 0, startedAt: nil, finishedAt: nil, error: nil)
     let prs = [pr(1, "s", nil, "key", nil, nil), pr(2, "n", "s", "manual", nil, nil), pr(3, "s", "s", "key", nil, nil), pr(4, "s", nil, "related", nil, nil), pr(5, "s", nil, "key", nil, nil), pr(6, "s", nil, "key", "warp", nil), pr(7, "s", nil, "key", nil, 9)]
     check(USReviewNav.reviewAllTargets(prs, runsByPR: [5: [running]]).map(\.id) == [1, 2], "usreview view: review all new = not reviewed or new push, skipping related/running/locked/missed")
+    var m8 = pr(8, "s", nil, "key", nil, nil); m8.manualReviewSha = "s"
+    check(USReviewNav.reviewAllTargets([m8], runsByPR: [:]).isEmpty, "usreview view: review all new skips PRs flagged for manual review")
     let d = { (id: Int64, st: String) in DraftRow(id: id, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
     check(USReviewNav.visibleDrafts([d(1, "open"), d(2, "posted"), d(3, "stale"), d(4, "dropped"), d(5, "pending")]).map(\.id) == [1, 3], "usreview view: only open and stale drafts are listed")
 }
@@ -482,6 +496,7 @@ func usReviewCLI() {
         (.drop(id: 7, reason: "dup"), ["draft", "7", "drop", "--reason", "dup"]),
         (.chat(id: 7), ["chat", "7"]),
         (.chatEnd(prId: 4), ["chat-end", "4"]),
+        (.markReviewed(prId: 4), ["mark-reviewed", "4"]),
         (.approve(proposalId: 3), ["proposal", "3", "approve"]),
         (.reject(proposalId: 3), ["proposal", "3", "reject"]),
         (.polling(on: true), ["polling", "on"]),

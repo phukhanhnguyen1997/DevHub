@@ -15,6 +15,7 @@ struct PRRow: Equatable, Identifiable {
     var lastPushAt: Double
     var reviewedSha: String?, chatSession: String?
     var link: String, missedAt: Double?   // from pr_us, for the US this row is listed under
+    var manualReviewSha: String? = nil    // head no review skill routes to; the user reviews it by hand
 }
 
 struct RunRow: Equatable, Identifiable {
@@ -43,7 +44,7 @@ struct TickRow: Equatable {
 }
 
 enum PRBadge: Equatable {
-    case running, chatting, missed, needsAction(Int), reviewed, waitingSettle
+    case running, chatting, missed, manualReview, needsAction(Int), reviewed, waitingSettle
 }
 
 enum DraftAction: Hashable { case post, pending, edit, drop, chat, recheck }
@@ -138,6 +139,7 @@ enum USReviewLogic {
         if runs.contains(where: { $0.status == "running" || $0.status == "queued" }) { return .running }
         if pr.chatSession != nil { return .chatting }
         if pr.missedAt != nil { return .missed }
+        if pr.manualReviewSha == pr.headSha && pr.reviewedSha != pr.headSha { return .manualReview }
         let open = drafts.filter { $0.status == "open" }.count
         if open > 0 { return .needsAction(open) }
         if pr.reviewedSha == pr.headSha { return .reviewed }
@@ -336,14 +338,16 @@ final class USReviewStore: ObservableObject {
         })
         s.us = us
 
+        // manual_review_sha arrived in engine schema v3; an older db reads NULL.
+        let hasManual = ((try? query(db, "SELECT 1 FROM pragma_table_info('prs') WHERE name='manual_review_sha'", { _ in true })) ?? []).isEmpty == false
         let prs = try query(db, """
-            SELECT pu.us_key,p.id,p.repo,p.number,p.title,p.url,p.head_ref,p.head_sha,p.is_draft,p.state,p.last_push_at,p.reviewed_sha,p.chat_session,pu.link,pu.missed_at
+            SELECT pu.us_key,p.id,p.repo,p.number,p.title,p.url,p.head_ref,p.head_sha,p.is_draft,p.state,p.last_push_at,p.reviewed_sha,p.chat_session,pu.link,pu.missed_at,\(hasManual ? "p.manual_review_sha" : "NULL")
             FROM pr_us pu JOIN prs p ON p.id = pu.pr_id ORDER BY p.last_push_at DESC
             """, { st in
             (txt(st, 0), PRRow(id: sqlite3_column_int64(st, 1), repo: txt(st, 2), number: Int(sqlite3_column_int64(st, 3)), title: txt(st, 4), url: txt(st, 5),
                                headRef: txt(st, 6), headSha: txt(st, 7), isDraft: sqlite3_column_int(st, 8) != 0, state: txt(st, 9),
                                lastPushAt: sqlite3_column_double(st, 10), reviewedSha: optTxt(st, 11), chatSession: optTxt(st, 12),
-                               link: txt(st, 13), missedAt: dbl(st, 14)))
+                               link: txt(st, 13), missedAt: dbl(st, 14), manualReviewSha: optTxt(st, 15)))
         })
         for (k, p) in prs { s.prsByUS[k, default: []].append(p) }
 
