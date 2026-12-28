@@ -78,8 +78,14 @@ enum USReviewCLI {
         }
     }
 
-    static func run(_ action: USReviewCLIAction, executable: String = defaultPath, timeout: TimeInterval = defaultTimeout) async -> USCLIResult {
-        await run(argv(for: action), executable: executable, timeout: timeout)
+    /// post-all makes one GitHub call per draft, so a big PR needs more than the default minute.
+    static func timeout(for action: USReviewCLIAction) -> TimeInterval {
+        if case .postAll = action { return 300 }
+        return defaultTimeout
+    }
+
+    static func run(_ action: USReviewCLIAction, executable: String = defaultPath, timeout: TimeInterval? = nil) async -> USCLIResult {
+        await run(argv(for: action), executable: executable, timeout: timeout ?? Self.timeout(for: action))
     }
 
     /// Writes the body to a temp file for `draft <id> edit --body-file`, runs it, then removes the file.

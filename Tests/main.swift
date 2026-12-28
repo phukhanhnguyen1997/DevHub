@@ -478,6 +478,8 @@ func usReviewView() {
     check(USReviewNav.postAllPrompt([pd("open", "blocker"), pd("open", "nit"), pd("stale", "major"), pd("pending", "minor")], label: "frontend#3775")
           == "Post 2 draft (1 blocker) lên frontend#3775 thành 1 GitHub review? Kèm 1 comment đang pending. Draft đã cũ sẽ được bỏ qua.",
           "usreview view: post-all prompt counts open drafts, blockers and pending; stale skipped")
+    check(USReviewCLI.timeout(for: .postAll(prId: 1)) == 300 && USReviewCLI.timeout(for: .markReviewed(prId: 1)) == 60,
+          "usreview cli: post-all gets a 5-minute timeout, other actions keep 60s")
     check(USReviewNav.postAllPrompt([pd("open", "nit")], label: "r#1") == "Post 1 draft lên r#1 thành 1 GitHub review?", "usreview view: post-all prompt without extras")
     check(USReviewNav.visibleDrafts([d(1, "open"), d(2, "posted"), d(3, "stale"), d(4, "dropped"), d(5, "pending")]).map(\.id) == [1, 3], "usreview view: only open and stale drafts are listed")
 }
