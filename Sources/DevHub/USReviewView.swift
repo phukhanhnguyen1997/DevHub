@@ -49,7 +49,7 @@ enum USReviewNav {
         let pending = drafts.filter { $0.status == "pending" }.count
         var s = "Post \(open.count) draft" + (blockers > 0 ? " (\(blockers) blocker)" : "") + " lên \(label) thành 1 GitHub review?"
         if pending > 0 { s += " Kèm \(pending) comment đang pending." }
-        if drafts.contains(where: { $0.status == "stale" }) { s += " Draft đã cũ sẽ được bỏ qua." }
+        if drafts.contains(where: { $0.status == "stale" }) { s += " Draft đã cũ được check lại, còn cũ thì bỏ qua." }
         return s
     }
 
@@ -619,10 +619,17 @@ struct USReviewView: View {
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
             if chatting { chatChip(pr) }
             postAllButton(pr, drafts: snap.draftsByPR[pr.id] ?? [], count: n)
+            refreshButton(pr, kind: .secondary)
         case .reviewed, .chatting:
             if stale > 0 { USPill(text: "\(stale) đã cũ", ink: UST.orange, bg: UST.orangeBg) }
             else { USPill(text: "0 draft", ink: UST.green, bg: UST.greenBg) }
             if let sha = pr.reviewedSha { meta("reviewed @ \(sha.prefix(7))") }
+            if stale > 0 {
+                refreshButton(pr, kind: .primary)
+                Button("Recheck bằng AI") { perform(key, [.recheck(target: pr.url)]) }
+                    .buttonStyle(USButtonStyle(kind: .secondary)).disabled(busy.contains(key))
+                    .help("Chạy lại AI review cho cả PR (1-2 phút). Chỉ cần khi Fetch & check lại vẫn báo đã cũ")
+            }
             if chatting { chatChip(pr) }
         case .waitingSettle:
             if pr.reviewedSha == nil {
@@ -633,6 +640,15 @@ struct USReviewView: View {
             }
             primary("Review", key, pr: pr) { perform(key, [.review(target: pr.url, usKey: us.key)]) }
         }
+    }
+
+    /// Fetches the PR again and re-checks every draft at its head in one call (seconds, no AI).
+    private func refreshButton(_ pr: PRRow, kind: USButtonStyle.Kind) -> some View {
+        let key = "pr-\(pr.id)"
+        return Button("Fetch & check lại") { perform(key, [.refresh(prId: pr.id)]) }
+            .buttonStyle(USButtonStyle(kind: kind)).disabled(busy.contains(key))
+            .help("Lấy head mới nhất của PR và check lại mọi draft trong 1 lần, không chạy AI")
+            .accessibilityLabel("Fetch và check lại draft của \(repoName(pr))")
     }
 
     /// Posts every open draft of the PR as one GitHub review, after a confirmation that names the counts.
@@ -723,7 +739,7 @@ struct USReviewView: View {
                 Spacer(minLength: 0)
             }
             if stale {
-                Text("Dòng \(d.line.map(String.init) ?? "?") đã đổi trong push mới (\(d.headSha.prefix(7)) → \(pr.headSha.prefix(7))). Recheck trước khi post.")
+                Text("Dòng \(d.line.map(String.init) ?? "?") không còn khớp code ở \(pr.headSha.prefix(7)). Bấm “Fetch & check lại” trên PR; nếu vẫn cũ thì Recheck bằng AI hoặc Bỏ.")
                     .font(.system(size: 12)).foregroundStyle(UST.orangeStrong)
                     .padding(6).frame(maxWidth: .infinity, alignment: .leading)
                     .background(UST.orangeBg, in: RoundedRectangle(cornerRadius: 6))
@@ -781,7 +797,7 @@ struct USReviewView: View {
         let stale = d.status == "stale"
         let busyD = busy.contains("draft-\(d.id)")
         func button(_ title: String, _ a: DraftAction, _ kind: USButtonStyle.Kind, _ id: String?) -> some View {
-            let hint = stale && (a == .post || a == .pending) ? "Đã cũ: cần Recheck trước"
+            let hint = stale && (a == .post || a == .pending) ? "Đã cũ: bấm “Fetch & check lại” trên PR"
                 : id.flatMap { shortcuts.combo($0)?.display }.map { "Phím tắt: \($0)" } ?? title
             return Button(title) { act(a, d, pr: pr) }
                 .buttonStyle(USButtonStyle(kind: kind))
@@ -790,7 +806,6 @@ struct USReviewView: View {
                 .accessibilityLabel("\(title) draft, \(d.severity)\(location(d).map { ", \($0)" } ?? "")")
         }
         return HStack(spacing: 6) {
-            if stale { button("Recheck", .recheck, .primary, nil) }
             button("Post", .post, stale ? .secondary : .primary, "usreview.post")
             button("Pending", .pending, .secondary, "usreview.pending")
             button("⌘ Chat in Warp", .chat, .chat, "usreview.chat")
@@ -840,7 +855,7 @@ struct USReviewView: View {
 
     /// Why an open Edit can't be saved right now (went stale), if blocked.
     private func blockedHint(_ d: DraftRow, pr: PRRow) -> String? {
-        d.status == "stale" ? "Đã cũ: cần Recheck trước" : nil
+        d.status == "stale" ? "Đã cũ: bấm “Fetch & check lại” trên PR" : nil
     }
 
     /// Latest store copy, so a click handler never acts on a row captured before a stale change.

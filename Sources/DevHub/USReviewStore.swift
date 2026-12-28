@@ -151,7 +151,7 @@ enum USReviewLogic {
     static func draftActions(_ draft: DraftRow) -> Set<DraftAction> {
         switch draft.status {
         case "open": return [.post, .pending, .edit, .drop, .chat]
-        case "stale": return [.recheck, .drop, .chat]
+        case "stale": return [.drop, .chat]
         default: return []
         }
     }

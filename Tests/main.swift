@@ -326,7 +326,7 @@ func usReviewStore() {
     var manualOld = pr("new", nil, nil, nil); manualOld.manualReviewSha = "s"
     check(USReviewLogic.prBadge(manualOld, runs: [], drafts: []) == .waitingSettle, "usreview: manual flag for an older head is ignored")
     check(USReviewLogic.prBadge(manual, runs: [run("running")], drafts: []) == .running, "usreview: running beats manualReview")
-    check(USReviewLogic.draftActions(draft("stale")) == [.recheck, .drop, .chat], "usreview: stale draft offers only recheck/chat/drop")
+    check(USReviewLogic.draftActions(draft("stale")) == [.drop, .chat], "usreview: stale draft offers only chat/drop; re-checking is one PR-level refresh")
     check(USReviewLogic.draftActions(draft("open")).isSuperset(of: [.post, .pending]) && USReviewLogic.draftActions(draft("posted")).isEmpty, "usreview: open draft actions, decided draft none")
 
     var fsnap = USSnapshot()
@@ -476,7 +476,7 @@ func usReviewView() {
     let d = { (id: Int64, st: String) in DraftRow(id: id, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: "nit", path: nil, line: nil, lineText: nil, body: "", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
     let pd = { (st: String, sev: String) in DraftRow(id: 1, runId: 1, usKey: "A", prId: 1, kind: "comment", severity: sev, path: nil, line: nil, lineText: nil, body: "", skill: "", headSha: "s", status: st, edited: false, updatedAfterChat: false, githubUrl: nil, createdAt: 0) }
     check(USReviewNav.postAllPrompt([pd("open", "blocker"), pd("open", "nit"), pd("stale", "major"), pd("pending", "minor")], label: "frontend#3775")
-          == "Post 2 draft (1 blocker) lên frontend#3775 thành 1 GitHub review? Kèm 1 comment đang pending. Draft đã cũ sẽ được bỏ qua.",
+          == "Post 2 draft (1 blocker) lên frontend#3775 thành 1 GitHub review? Kèm 1 comment đang pending. Draft đã cũ được check lại, còn cũ thì bỏ qua.",
           "usreview view: post-all prompt counts open drafts, blockers and pending; stale skipped")
     check(USReviewCLI.timeout(for: .postAll(prId: 1)) == 300 && USReviewCLI.timeout(for: .markReviewed(prId: 1)) == 60,
           "usreview cli: post-all gets a 5-minute timeout, other actions keep 60s")
@@ -502,6 +502,7 @@ func usReviewCLI() {
         (.chatEnd(prId: 4), ["chat-end", "4"]),
         (.markReviewed(prId: 4), ["mark-reviewed", "4"]),
         (.postAll(prId: 4), ["post-all", "4"]),
+        (.refresh(prId: 4), ["refresh", "4"]),
         (.approve(proposalId: 3), ["proposal", "3", "approve"]),
         (.reject(proposalId: 3), ["proposal", "3", "reject"]),
         (.polling(on: true), ["polling", "on"]),
